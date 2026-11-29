@@ -94,7 +94,7 @@ export const VideoListModal: React.FC<{ userId: string }> = ({ userId }) => {
     <>
       {/* 1. Main Dark Container Box */}
       <div style={{ padding: '20px', color: '#fff', background: '#121212', borderRadius: '12px' }}>
-        <h3>🎥 My Recorded Mountain Videos</h3>
+        <h3>🎥 Video Recording</h3>
 
         {loading && videos.length === 0 && (
           <div style={{ color: '#3b82f6', marginBottom: '10px' }}>Loading videos...</div>
