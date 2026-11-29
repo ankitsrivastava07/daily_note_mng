@@ -721,7 +721,7 @@ function GetAllShortNotes() {
 
                                 <div>
                                     <h3 id="sn-delete-modal-title">
-                                        Delete Short Note?
+                                        Are you sure you want to delete ?
                                     </h3>
 
                                     <p>Please confirm this action.</p>

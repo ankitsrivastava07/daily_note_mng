@@ -22,7 +22,7 @@ public class ShortNoteController {
         this.shortNoteService = shortNoteService;
     }
 
-    @PostMapping
+    @PostMapping("/create")
     public ResponseEntity<?> createNote(
             @RequestBody CreateShortNoteDto createShortNoteDto) throws Exception {
         return new ResponseEntity<>(shortNoteService.createShortNote(createShortNoteDto),

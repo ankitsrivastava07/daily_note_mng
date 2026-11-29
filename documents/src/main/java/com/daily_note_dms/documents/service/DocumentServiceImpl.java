@@ -39,45 +39,36 @@ public class DocumentServiceImpl implements DocumentService {
             type = Bulkhead.Type.SEMAPHORE,
             fallbackMethod = "createDocumentUploadPresignedURLFallback"
     )*/
-    public ApiResponse saveDocument(String referenceId,
+    public ApiResponse saveDocument(String noteId,
                                     List<DocumentDto> documentDtos) {
         logger.info(" Save Documents are {}", documentDtos);
+        List<String> fileName = new ArrayList<>();
         List<DocumentEntity> list = documentDtos.stream().map(e -> {
             DocumentEntity fileEntity = new DocumentEntity();
-            fileEntity.setReferenceId(referenceId);
+            fileEntity.setReferenceId(noteId);
             fileEntity.setFileName(e.getFileName());
             fileEntity.setFileSize(e.getFileSize());
             fileEntity.setContentType(e.getContentType());
             fileEntity.setCreatedAt(LocalDate.now());
             fileEntity.setUserId(e.getUserId());
             fileEntity.setId(String.valueOf(System.nanoTime() + 1));
+            fileName.add(e.getFileName());
             return fileEntity;
         }).collect(Collectors.toList());
-
         documentDao.saveDocument(list);
-        return new ApiResponse()
-                .message(SUCCESS)
-                .status(Boolean.TRUE);
-
+        return getPresignedURL(noteId, fileName);
     }
-
-/*    public ApiResponse createDocumentUploadPresignedURLFallback(String noteId, BulkheadFullException exp) {
-        logger.info("createFileUploadPresignedURLFallback has called {}", exp.getLocalizedMessage());
-        return new ApiResponse().status(Boolean.FALSE).message("Something Went Wrong");
-    }*/
 
     @Override
     public ApiResponse getPresignedURL(String referenceId, List<String> fileName) {
-
-        if (fileName.size() > 5)
-            throw new IllegalArgumentException("Maximum 5 files are allowed.");
+        if (fileName.size() > 3)
+            throw new IllegalArgumentException("Maximum 3 files are allowed.");
 
         if (fileName.isEmpty()) {
             return new ApiResponse()
                     .status(Boolean.TRUE)
                     .message(SUCCESS);
         }
-
 
         List<String> presignedURL = fileName
                 .stream()
@@ -93,9 +84,8 @@ public class DocumentServiceImpl implements DocumentService {
     }
 
     @Override
-    public ApiResponse getAllDocumentByNoteId(String noteId) {
-        List<DmsFileResponse> response = dmsFileService.getAllFiles(noteId);
-
+    public ApiResponse getAllDocumentByNoteId(String referenceId) {
+        List<DmsFileResponse> response = dmsFileService.getAllFiles(referenceId);
         return new ApiResponse(
                 "Documents fetched successfully",
                 true,

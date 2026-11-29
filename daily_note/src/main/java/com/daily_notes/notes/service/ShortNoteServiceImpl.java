@@ -138,6 +138,7 @@ public class ShortNoteServiceImpl implements ShortNoteService {
         ShortNoteEntity shortNote =
                 shortNoteDao.getShortNoteById(userId, shortNoteId);
         if (shortNote == null) {
+            logger.info("Short Entity Not Found for id: {}, userId: {}", shortNoteId, userId);
             throw new ShortEntityNotFoundException("Short note not found.");
         }
 
@@ -147,7 +148,6 @@ public class ShortNoteServiceImpl implements ShortNoteService {
         shortNoteDto.setCreatedAt(shortNote.getCreatedAt());
         if (shortNote.getAttachement() == null) {
             final RestTemplate restTemplate = new RestTemplate();
-
             var externalUrl = UriComponentsBuilder
                     .fromUriString("https://zgtu2eqrhio3lmkx3jssssvfbq0mgsip." +
                             "lambda-url.ap-south-1.on.aws/api/v1/{id}/dms")

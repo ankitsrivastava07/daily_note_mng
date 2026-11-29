@@ -13,6 +13,16 @@ public class ShortNoteEntity extends BaseEntity {
     private String uniqueToken;
     private String title;
 
+    public String getCategoryType() {
+        return categoryType;
+    }
+
+    public void setCategoryType(String categoryType) {
+        this.categoryType = categoryType;
+    }
+
+    private String categoryType;
+
     public Integer getAttachement() {
         return attachement;
     }

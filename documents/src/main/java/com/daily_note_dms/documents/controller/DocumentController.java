@@ -27,11 +27,6 @@ public class DocumentController {
                 HttpStatus.CREATED);
     }
 
-  /*  @PutMapping("/{documentId}")
-    public ResponseEntity<String> updateUploadUrl(@RequestBody DocumentDto documentDto) {
-        return null;
-    }*/
-
     @GetMapping
     public ResponseEntity<?> getAllDocumentsByNoteId(@PathVariable String referenceId) {
         return new ResponseEntity<>(documentService.getAllDocumentByNoteId(referenceId),

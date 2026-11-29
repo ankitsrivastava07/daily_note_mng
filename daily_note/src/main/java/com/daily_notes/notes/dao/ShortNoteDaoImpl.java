@@ -71,16 +71,13 @@ public class ShortNoteDaoImpl implements ShortNoteDao {
 
     @Override
     public void deleteShortNoteById(String userId, String noteId) {
-        ShortNoteEntity entity = table.getItem(Key.builder().partitionValue(userId).sortValue(noteId).build());
-        logger.info("Retrieved entity for deletion: {}", entity);
-
         table.deleteItem(
                 Key.builder()
                         .partitionValue(userId)
                         .sortValue(noteId)
                         .build()
         );
-        logger.info("Short note deleted successfully for Short Note Id : {}", entity.getId());
+        logger.info("Short note deleted successfully for Short Note Id : {}", noteId);
     }
 
     @Override

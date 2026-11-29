@@ -172,8 +172,15 @@ function CreateWorkspace({ onWorkspaceCreated }) {
 // ==========================================
 // 2. WORKSPACE LIST COMPONENT
 // ==========================================
+type Workspace = {
+    id: string | number;
+    name: string;
+    accessType?: string;
+    desc?: string;
+};
+
 function WorkspaceList({ refreshTrigger, onSelectWorkspace }) {
-    const [workspaces, setWorkspaces] = useState([]);
+    const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const navigate = useNavigate();

@@ -31,10 +31,6 @@ public class DocumentDto {
         this.fileSize = fileSize;
     }
 
-    public byte[] getContent() {
-        return content;
-    }
-
     public String getUserId() {
         return userId;
     }
@@ -43,12 +39,7 @@ public class DocumentDto {
         this.userId = userId;
     }
 
-    public void setContent(byte[] content) {
-        this.content = content;
-    }
-
     private String contentType;
     private Long fileSize;
-    byte[] content;
     private String userId;
 }
