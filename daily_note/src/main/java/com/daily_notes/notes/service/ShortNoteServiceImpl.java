@@ -13,7 +13,6 @@ import com.daily_notes.notes.utility.constant.ApiResponseConstant;
 import com.daily_notes.notes.utility.constant.TokenUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
@@ -40,17 +39,32 @@ public class ShortNoteServiceImpl implements ShortNoteService {
         logger.info("Creating short note for userId: {}",
                 createShortNoteDto.userId());
 
+        String userId = createShortNoteDto.userId();
+        if (userId == null || userId.isBlank()) {
+            throw new IllegalArgumentException("userId is required to create a short note");
+        }
+
+        String title = createShortNoteDto.title();
+        if (title == null || title.isBlank()) {
+            throw new IllegalArgumentException("title is required to create a short note");
+        }
+
+        if ((createShortNoteDto.content()) == null || createShortNoteDto.content().isBlank()) {
+            throw new IllegalArgumentException("Content is required to create short note.");
+        }
+
         ShortNoteEntity entity =
                 CustomMapper.mapToEntity(
                         createShortNoteDto,
                         ShortNoteEntity.class
                 );
-
-        // Always generate creation timestamp on backend
+        entity.setUserId(userId.trim());
         Instant createdAt = Instant.now();
         entity.setCreatedAt(createdAt);
         entity.setUpdateAt(createdAt);
-        entity.setAttachement(createShortNoteDto.attachement()); // Initialize attachment count
+        entity.setAttachement(createShortNoteDto.attachement() == null ? 0
+                : createShortNoteDto.attachement());
+        entity.setCategoryType(createShortNoteDto.categoryType());
         String token = TokenUtil.generateToken(
                 createShortNoteDto.userId(),
                 createShortNoteDto.title()
@@ -135,7 +149,8 @@ public class ShortNoteServiceImpl implements ShortNoteService {
             final RestTemplate restTemplate = new RestTemplate();
 
             var externalUrl = UriComponentsBuilder
-                    .fromUriString("https://zgtu2eqrhio3lmkx3jssssvfbq0mgsip.lambda-url.ap-south-1.on.aws/api/v1/{id}/dms")
+                    .fromUriString("https://zgtu2eqrhio3lmkx3jssssvfbq0mgsip." +
+                            "lambda-url.ap-south-1.on.aws/api/v1/{id}/dms")
                     .buildAndExpand(shortNoteId)
                     .toUriString();
 
