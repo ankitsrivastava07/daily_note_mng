@@ -18,7 +18,7 @@ FROM eclipse-temurin:17-jre
 WORKDIR /app
 
 # AWS Lambda Web Adapter
-COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:1.1.0 \
+COPY --from=446394402725.dkr.ecr.ap-south-1.amazonaws.com/aws-lambda-adapter:1.1.0 \
      /lambda-adapter /opt/extensions/lambda-adapter
 
 # Copy Spring Boot executable JAR
