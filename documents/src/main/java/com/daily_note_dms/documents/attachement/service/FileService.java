@@ -41,6 +41,7 @@ public class FileService {
     public ApiResponse saveFile(String noteId,
                                 List<DocumentDto> documentDtos) {
         logger.info(" Save Documents are {}", documentDtos);
+        
         DocumentDao documentDao = applicationContext.getBean(DocumentDao.class);
         List<String> fileName = new ArrayList<>();
         List<DocumentEntity> list = documentDtos.stream().map(e -> {
