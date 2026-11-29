@@ -10,6 +10,7 @@ import com.daily_note_dms.documents.service.DmsFileService;
 import com.daily_note_dms.documents.service.S3Service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationContext;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -22,14 +23,14 @@ import static com.daily_note_dms.documents.utillity.DMSConstant.SUCCESS;
 @Service
 public class FileService {
 
-    private final DocumentDao documentDao;
+    private final ApplicationContext applicationContext;
     private final S3FileService s3FileService;
     private final Logger logger = LoggerFactory.getLogger(this.getClass());
 
-    public FileService(DocumentDao fileDao,
-                       S3FileService s3FileService) {
-        this.documentDao = fileDao;
+    public FileService(S3FileService s3FileService, ApplicationContext applicationContext) {
+
         this.s3FileService = s3FileService;
+        this.applicationContext = applicationContext;
     }
 
     /*    @Bulkhead(
@@ -40,6 +41,7 @@ public class FileService {
     public ApiResponse saveFile(String noteId,
                                 List<DocumentDto> documentDtos) {
         logger.info(" Save Documents are {}", documentDtos);
+        DocumentDao documentDao = applicationContext.getBean(DocumentDao.class);
         List<String> fileName = new ArrayList<>();
         List<DocumentEntity> list = documentDtos.stream().map(e -> {
             DocumentEntity fileEntity = new DocumentEntity();
