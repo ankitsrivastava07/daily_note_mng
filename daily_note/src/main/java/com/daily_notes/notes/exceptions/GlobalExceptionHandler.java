@@ -119,4 +119,12 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(errorResponse, HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
+    @ExceptionHandler(ShortEntityNotFoundException.class)
+    public ResponseEntity<?> handleShortEntityNotFoundException(ShortEntityNotFoundException exp) {
+        ApiResponse apiResponse = new ApiResponse();
+        apiResponse.message("Resource Not Found");
+        apiResponse.success(Boolean.FALSE);
+        return new ResponseEntity<>(apiResponse, HttpStatus.NOT_FOUND);
+    }
+
 }
