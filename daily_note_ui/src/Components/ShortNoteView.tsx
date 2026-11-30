@@ -210,16 +210,16 @@ function ShortNoteView() {
                     downloadUrl: []
                 });
             } catch (err: any) {
-                if (err.name !== "AbortError") {
-                    console.error("Short note error:", err);
+                // Ignore errors caused by component unmounting
+                if (err.name === 'AbortError') return;
 
-                    const isNetworkError = err instanceof TypeError;
-                    setError(
-                        isNetworkError
-                            ? "Request Timeout. The server is taking too long to respond. Please try again."
-                            : (err.message || "Unable to load short note.")
-                    );
+                // "TypeError: Failed to fetch" lands here
+                if (err.message === 'Failed to fetch') {
+                    setError('Unable to connect to the server. Please check your internet connection.');
+                } else {
+                    setError(err.message);
                 }
+
             } finally {
                 if (!controller.signal.aborted) {
                     setLoading(false);
