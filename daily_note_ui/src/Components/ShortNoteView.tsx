@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
 
 import "./CSS/ShortNoteComponent.css";
@@ -8,11 +8,29 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 const DMS_API_BASE_URL = import.meta.env.VITE_DMS_API_BASE_URL;
 
 const DEFAULT_USER_ID = "ankit0397";
+const MAX_ATTACHMENTS = 3;
+const ALLOWED_EXTENSIONS = /\.(jpe?g|png|gif|pdf)$/i;
+const ALLOWED_MIME_TYPES = new Set([
+    "image/jpeg",
+    "image/jpg",
+    "image/png",
+    "image/gif",
+    "application/pdf"
+]);
 
 interface Attachment {
     fileName: string;
     downloadUrl: string;
     contentType?: string;
+}
+
+interface PresignedUploadItem {
+    fileName: string;
+    uploadUrl: string;
+    objectKey?: string;
+    method?: "PUT" | "POST";
+    headers?: Record<string, string>;
+    fields?: Record<string, string>;
 }
 
 interface ShortNote {
@@ -23,12 +41,74 @@ interface ShortNote {
     categoryId?: string | null;
     createdAt?: string;
     updatedAt?: string;
+    numberOfAttachments?: number;
     downloadUrl: Attachment[];
     [key: string]: any;
 }
 
+const isAllowedFile = (file: File): boolean => {
+    if (ALLOWED_MIME_TYPES.has(file.type.toLowerCase())) {
+        return true;
+    }
+    return ALLOWED_EXTENSIONS.test(file.name);
+};
+
+const extractObjectKeyFromUrl = (url: string): string | undefined => {
+    try {
+        const pathname = new URL(url).pathname;
+        return pathname.replace(/^\/+/, "") || undefined;
+    } catch {
+        return undefined;
+    }
+};
+
+const normalizePresignedItems = (payload: any, files: File[]): PresignedUploadItem[] => {
+    const rawList = Array.isArray(payload)
+        ? payload
+        : Array.isArray(payload?.data)
+            ? payload.data
+            : Array.isArray(payload?.data?.uploads)
+                ? payload.data.uploads
+                : Array.isArray(payload?.uploads)
+                    ? payload.uploads
+                    : payload?.data && typeof payload.data === "object"
+                        ? [payload.data]
+                        : payload && typeof payload === "object"
+                            ? [payload]
+                            : [];
+
+    return rawList
+        .map((item: any, index: number) => {
+            const matchedFile =
+                files.find((f) => f.name === item?.fileName || f.name === item?.originalFileName) ||
+                files[index];
+
+            const uploadUrl =
+                typeof item === "string"
+                    ? item
+                    : item?.uploadUrl || item?.presignedUrl || item?.url;
+
+            if (typeof uploadUrl !== "string" || !uploadUrl.startsWith("http")) {
+                return null;
+            }
+
+            return {
+                fileName: item?.fileName || matchedFile?.name || `file-${index + 1}`,
+                uploadUrl,
+                objectKey: item?.objectKey || item?.key || extractObjectKeyFromUrl(uploadUrl),
+                method: (item?.method || "PUT").toUpperCase() === "POST" ? "POST" : "PUT",
+                headers: item?.headers && typeof item.headers === "object" ? item.headers : undefined,
+                fields: item?.fields && typeof item.fields === "object" ? item.fields : undefined
+            } as PresignedUploadItem;
+        })
+        .filter((item: PresignedUploadItem | null): item is PresignedUploadItem => item !== null);
+};
+
 function ShortNoteView() {
     const { id } = useParams();
+    const navigate = useNavigate();
+    const fileInputRef = useRef<HTMLInputElement | null>(null);
+    const attachmentCountRef = useRef<number>(0);
 
     const [shortNote, setShortNote] = useState<ShortNote | null>(null);
     const [loading, setLoading] = useState(true);
@@ -38,135 +118,147 @@ function ShortNoteView() {
     const [openingAttachment, setOpeningAttachment] = useState<string | null>(null);
     const [retryCount, setRetryCount] = useState(0);
 
+    // File upload state (max 3 files total: existing + selected)
+    const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+    const [uploadingFiles, setUploadingFiles] = useState(false);
+    const [uploadMessage, setUploadMessage] = useState("");
+    const [uploadError, setUploadError] = useState("");
+    const [attachmentRefreshKey, setAttachmentRefreshKey] = useState(0);
+
+    const handleDeleteShortNote = () => {
+        console.log("handleDeleteShortNote trigered!");
+        if (!window.confirm("Are you sure want to Delete ?")) {
+            return;
+        }
+
+        fetch(`${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(id || "")}`, {
+            method: "Delete",
+            headers: {
+                "Content-Type": "application/json",
+                userId: localStorage.getItem("userId") || DEFAULT_USER_ID
+            }
+        });
+        setTimeout(() => {
+            navigate("/get-all-short-notes");
+        }, 3000);
+    };
+
     // ==========================================
     // EFFECT 1: FETCH SHORT NOTE ONLY (ISOLATED)
     // ==========================================
-    let shortNoteResult = shortNote || { numberOfAttachments: 0 };
+    useEffect(() => {
+        const controller = new AbortController();
 
-    const navigate = useNavigate();
-    const handleDeleteShortNote = () => {
-        console.log("handleDeleteShortNote trigered!");
-        alert("Are you sure want to Delete ?")
+        const fetchShortNote = async () => {
+            try {
+                setLoading(true);
+                setError("");
+                setShortNote(null);
+                attachmentCountRef.current = 0;
 
-        fetch(`${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(id)}`, {
-            method: 'Delete',
-            headers: {
-                'Content-Type': 'application/json',
-                userId: localStorage.getItem('userId') || 'ankit0397'
-            }
-        })
-        setTimeout(() => {
-            navigate('/get-all-short-notes')
-        }, 3000)
-}
-
-useEffect(() => {
-    const controller = new AbortController();
-
-    const fetchShortNote = async () => {
-        try {
-            setLoading(true);
-            setError("");
-            setShortNote(null);
-
-            if (!API_BASE_URL) {
-                throw new Error("Note API URL is not configured.");
-            }
-
-            if (!id) {
-                throw new Error("Short note ID is missing.");
-            }
-
-            const userId = localStorage.getItem("userId") || DEFAULT_USER_ID;
-            const noteResponse = await fetch(
-                `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(id)}`,
-                {
-                    method: "GET",
-                    headers: {
-                        userid: userId,
-                        Accept: "application/json"
-                    },
-                    signal: controller.signal
+                if (!API_BASE_URL) {
+                    throw new Error("Note API URL is not configured.");
                 }
-            );
 
-            if (!noteResponse.ok) {
-                const status = noteResponse.status;
+                if (!id) {
+                    throw new Error("Short note ID is missing.");
+                }
 
-                // Lambda Function URL can return 502/504 when the request times out.
-                if ([408, 502, 503, 504].includes(status)) {
+                const userId = localStorage.getItem("userId") || DEFAULT_USER_ID;
+                const noteResponse = await fetch(
+                    `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(id)}`,
+                    {
+                        method: "GET",
+                        headers: {
+                            userid: userId,
+                            Accept: "application/json"
+                        },
+                        signal: controller.signal
+                    }
+                );
+
+                if (!noteResponse.ok) {
+                    const status = noteResponse.status;
+
+                    if ([408, 502, 503, 504].includes(status)) {
+                        throw new Error(
+                            "Request Timeout. The server is taking too long to respond. Please try again."
+                        );
+                    }
+
+                    const responseText = await noteResponse.text();
                     throw new Error(
-                        "Request Timeout. The server is taking too long to respond. Please try again."
+                        responseText || `Unable to load short note (HTTP ${status}).`
                     );
                 }
 
-                const responseText = await noteResponse.text();
-                throw new Error(
-                    responseText || `Unable to load short note (HTTP ${status}).`
-                );
+                const noteResult = await noteResponse.json();
+
+                if (!noteResult.success || !noteResult.data) {
+                    throw new Error(
+                        noteResult.message || "Unable to fetch short note."
+                    );
+                }
+
+                const note = noteResult.data;
+                const referenceId = note.id || id;
+                attachmentCountRef.current = Number(note.numberOfAttachments) || 0;
+
+                setShortNote({
+                    ...note,
+                    id: referenceId,
+                    downloadUrl: []
+                });
+            } catch (err: any) {
+                if (err.name !== "AbortError") {
+                    console.error("Short note error:", err);
+
+                    const isNetworkError = err instanceof TypeError;
+                    setError(
+                        isNetworkError
+                            ? "Request Timeout. The server is taking too long to respond. Please try again."
+                            : (err.message || "Unable to load short note.")
+                    );
+                }
+            } finally {
+                if (!controller.signal.aborted) {
+                    setLoading(false);
+                }
+            }
+        };
+
+        fetchShortNote();
+        return () => controller.abort();
+    }, [id, retryCount]);
+
+    // ==========================================
+    // EFFECT 2: FETCH DMS ATTACHMENTS SEPARATELY
+    // ==========================================
+    useEffect(() => {
+        if (!shortNote?.id || !DMS_API_BASE_URL) return;
+
+        const controller = new AbortController();
+
+        const fetchAttachments = async () => {
+            const expectedCount = Math.max(
+                attachmentCountRef.current,
+                shortNote.numberOfAttachments || 0,
+                attachmentRefreshKey > 0 ? 1 : 0
+            );
+
+            if (expectedCount <= 0) {
+                setAttachmentLoading(false);
+                return;
             }
 
-            const noteResult = await noteResponse.json();
-            shortNoteResult = noteResult.data
-
-            if (!noteResult.success || !noteResult.data) {
-                throw new Error(
-                    noteResult.message || "Unable to fetch short note."
-                );
-            }
-
-            const note = noteResult.data;
-            const referenceId = note.id || id;
-
-            setShortNote({
-                ...note,
-                id: referenceId,
-                downloadUrl: []
-            });
-        } catch (err: any) {
-            if (err.name !== "AbortError") {
-                console.error("Short note error:", err);
-
-                // Fetch can also reject with a TypeError when the gateway/network
-                // connection fails before a response is received.
-                const isNetworkError = err instanceof TypeError;
-                setError(
-                    isNetworkError
-                        ? "Request Timeout. The server is taking too long to respond. Please try again."
-                        : (err.message || "Unable to load short note.")
-                );
-            }
-
-        } finally {
-            if (!controller.signal.aborted) {
-                setLoading(false);
-            }
-        }
-    };
-
-    fetchShortNote();
-    return () => controller.abort();
-}, [id, retryCount]);
-
-// ==========================================
-// EFFECT 2: FETCH DMS ATTACHMENTS SEPARATELY
-// ==========================================
-useEffect(() => {
-    if (!shortNote?.id || !DMS_API_BASE_URL) return;
-
-    const controller = new AbortController();
-
-    const fetchAttachments = async () => {
-        try {
-            setAttachmentLoading(true);
-            if (shortNoteResult.numberOfAttachments > 0) {
+            try {
+                setAttachmentLoading(true);
                 setAttachmentError("");
 
                 const userId = localStorage.getItem("userId") || DEFAULT_USER_ID;
                 const dmsUrl = `${DMS_API_BASE_URL}/api/v1/${encodeURIComponent(shortNote.id)}/file/dms`;
 
-                // Minimum 5-second timer for professional loader feel
-                const minTimerPromise = new Promise((resolve) => setTimeout(resolve, 5000));
+                const minTimerPromise = new Promise((resolve) => setTimeout(resolve, 1000));
 
                 const dmsPromise = fetch(dmsUrl, {
                     method: "GET",
@@ -237,241 +329,516 @@ useEffect(() => {
                     .filter((file: Attachment | null): file is Attachment => file !== null);
 
                 if (!controller.signal.aborted) {
+                    attachmentCountRef.current = attachments.length;
                     setShortNote((prev) =>
-                        prev ? { ...prev, downloadUrl: attachments } : null
+                        prev
+                            ? {
+                                ...prev,
+                                numberOfAttachments: attachments.length,
+                                downloadUrl: attachments
+                            }
+                            : null
                     );
                 }
-            }
-        } catch (dmsError: any) {
-            if (dmsError.name !== "AbortError") {
-                console.error("DMS error:", dmsError);
+            } catch (dmsError: any) {
+                if (dmsError.name !== "AbortError") {
+                    console.error("DMS error:", dmsError);
+                    if (!controller.signal.aborted) {
+                        setAttachmentError(
+                            dmsError.message || "Unable to retrieve attachments (502 Timeout)."
+                        );
+                    }
+                }
+            } finally {
                 if (!controller.signal.aborted) {
-                    setAttachmentError(
-                        dmsError.message || "Unable to retrieve attachments (502 Timeout)."
-                    );
+                    setAttachmentLoading(false);
                 }
             }
-        } finally {
-            if (!controller.signal.aborted) {
-                setAttachmentLoading(false);
+        };
+
+        fetchAttachments();
+        return () => controller.abort();
+    }, [shortNote?.id, attachmentRefreshKey]);
+
+    // ==========================================
+    // ATTACHMENT SELECTION & PRESIGNED UPLOAD
+    // ==========================================
+    const handleOpenFilePicker = () => {
+        setUploadError("");
+        setUploadMessage("");
+
+        const existingCount = shortNote?.downloadUrl.length || 0;
+        const remainingSlots = MAX_ATTACHMENTS - existingCount - selectedFiles.length;
+
+        if (remainingSlots <= 0) {
+            setUploadError(`Maximum ${MAX_ATTACHMENTS} files are allowed per note.`);
+            return;
+        }
+
+        fileInputRef.current?.click();
+    };
+
+    const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+        setUploadError("");
+        setUploadMessage("");
+
+        const pickedFiles = Array.from(event.target.files || []);
+        event.target.value = "";
+
+        if (pickedFiles.length === 0) return;
+
+        const invalidFiles = pickedFiles.filter((file) => !isAllowedFile(file));
+        if (invalidFiles.length > 0) {
+            setUploadError(
+                `Unsupported file type (${invalidFiles.map((f) => f.name).join(", ")}). Only JPG, PNG, GIF, and PDF files are allowed.`
+            );
+            return;
+        }
+
+        const existingCount = shortNote?.downloadUrl.length || 0;
+        const currentPendingCount = selectedFiles.length;
+        const totalAfterAdd = existingCount + currentPendingCount + pickedFiles.length;
+
+        if (totalAfterAdd > MAX_ATTACHMENTS) {
+            const allowedNow = Math.max(0, MAX_ATTACHMENTS - existingCount - currentPendingCount);
+            setUploadError(
+                `Maximum ${MAX_ATTACHMENTS} files allowed in total. You currently have ${existingCount} uploaded and ${currentPendingCount} selected (can add ${allowedNow} more).`
+            );
+            return;
+        }
+
+        const deduped = [...selectedFiles];
+        for (const file of pickedFiles) {
+            const exists = deduped.some(
+                (item) => item.name === file.name && item.size === file.size
+            );
+            if (!exists) {
+                deduped.push(file);
             }
+        }
+
+        setSelectedFiles(deduped);
+    };
+
+    const handleRemoveSelectedFile = (indexToRemove: number) => {
+        setUploadError("");
+        setSelectedFiles((prev) => prev.filter((_, idx) => idx !== indexToRemove));
+    };
+
+    const fetchPresignedUrls = async (
+        referenceId: string,
+        userId: string,
+        files: File[]
+    ): Promise<PresignedUploadItem[]> => {
+        const params = new URLSearchParams();
+        files.forEach((file) => {
+            params.append("fileName", file.name);
+        });
+        const commonContentType = files[0]?.type || "application/octet-stream";
+        params.append("contentType", commonContentType);
+
+        const presignUrl = `${DMS_API_BASE_URL}/api/v1/${encodeURIComponent(referenceId)}/file/dms/presigned?${params.toString()}`;
+
+        const presignResponse = await fetch(presignUrl, {
+            method: "GET",
+            headers: {
+                userId,
+                Accept: "application/json"
+            }
+        });
+
+        if (!presignResponse.ok) {
+            const errText = await presignResponse.text().catch(() => "");
+            throw new Error(
+                errText || `Failed to get presigned URLs (HTTP ${presignResponse.status})`
+            );
+        }
+
+        const presignPayload = await presignResponse.json();
+        const items = normalizePresignedItems(presignPayload, files);
+
+        if (items.length !== files.length) {
+            throw new Error("Could not match presigned URLs for all selected files.");
+        }
+
+        return items;
+    };
+
+    const uploadSingleViaPresignedUrl = async (file: File, presigned: PresignedUploadItem) => {
+        if (presigned.method === "POST" && presigned.fields) {
+            const formData = new FormData();
+            Object.entries(presigned.fields).forEach(([key, val]) => {
+                formData.append(key, val);
+            });
+            formData.append("file", file);
+
+            const s3Response = await fetch(presigned.uploadUrl, {
+                method: "POST",
+                body: formData
+            });
+
+            if (!s3Response.ok) {
+                const errText = await s3Response.text().catch(() => "");
+                throw new Error(
+                    `S3 upload failed for ${file.name} (HTTP ${s3Response.status}) ${errText}`
+                );
+            }
+            return;
+        }
+
+        const headers: Record<string, string> = { ...(presigned.headers || {}) };
+        if (!headers["Content-Type"] && file.type) {
+            headers["Content-Type"] = file.type;
+        }
+
+        const s3Response = await fetch(presigned.uploadUrl, {
+            method: "PUT",
+            headers,
+            body: file
+        });
+
+        if (!s3Response.ok) {
+            const errText = await s3Response.text().catch(() => "");
+            throw new Error(
+                `S3 upload failed for ${file.name} (HTTP ${s3Response.status}) ${errText}`
+            );
         }
     };
 
-    fetchAttachments();
-    return () => controller.abort();
-}, [shortNote?.id]);
+    const saveDocumentMetadata = async (
+        referenceId: string,
+        userId: string,
+        files: File[],
+        presignedItems: PresignedUploadItem[]
+    ) => {
+        const saveUrl = `${DMS_API_BASE_URL}/api/v1/${encodeURIComponent(referenceId)}/file/dms`;
 
-// ==========================================
-// GET FILE NAME FROM PRESIGNED URL
-// ==========================================
-const thisGetFileName = (url: string, index: number) => {
-    try {
-        const pathname = new URL(url).pathname;
-        const encodedName = pathname.split("/").pop();
+        const payload = files.map((file, idx) => ({
+            fileName: file.name,
+            contentType: file.type || "application/octet-stream",
+            size: file.size,
+            objectKey: presignedItems[idx]?.objectKey
+        }));
 
-        if (!encodedName) {
+        const saveResponse = await fetch(saveUrl, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                userId
+            },
+            body: JSON.stringify(payload)
+        });
+
+        if (!saveResponse.ok) {
+            const errText = await saveResponse.text().catch(() => "");
+            throw new Error(
+                errText || `Failed to save file metadata (HTTP ${saveResponse.status})`
+            );
+        }
+    };
+
+    const updateShortNoteAttachmentCount = async (
+        noteId: string,
+        userId: string,
+        attachmentCount: number
+    ) => {
+        if (!API_BASE_URL) {
+            throw new Error("Note API URL is not configured.");
+        }
+
+        const patchUrl = `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(noteId)}?attachment=${encodeURIComponent(String(attachmentCount))}`;
+
+        const patchResponse = await fetch(patchUrl, {
+            method: "PATCH",
+            headers: {
+                userId,
+                Accept: "application/json"
+            }
+        });
+
+        if (!patchResponse.ok) {
+            const errText = await patchResponse.text().catch(() => "");
+            throw new Error(
+                errText || `Failed to update attachment count on note (HTTP ${patchResponse.status})`
+            );
+        }
+    };
+
+    const handleUploadAttachments = async () => {
+        if (!shortNote?.id) return;
+
+        if (!DMS_API_BASE_URL) {
+            setUploadError("DMS API URL is not configured.");
+            return;
+        }
+
+        if (selectedFiles.length === 0) {
+            setUploadError("Please select at least one JPG, PNG, GIF, or PDF file.");
+            return;
+        }
+
+        const existingCount = shortNote.downloadUrl.length || 0;
+        if (existingCount + selectedFiles.length > MAX_ATTACHMENTS) {
+            setUploadError(`Maximum ${MAX_ATTACHMENTS} files are allowed per note.`);
+            return;
+        }
+
+        try {
+            setUploadingFiles(true);
+            setUploadError("");
+            setUploadMessage("");
+
+            const userId = localStorage.getItem("userId") || DEFAULT_USER_ID;
+
+            // 1. GET presigned URLs from FileController (/presigned)
+            const presignedItems = await fetchPresignedUrls(shortNote.id, userId, selectedFiles);
+
+            // 2. Upload files directly to S3 in parallel
+            await Promise.all(
+                selectedFiles.map((file, idx) =>
+                    uploadSingleViaPresignedUrl(file, presignedItems[idx])
+                )
+            );
+
+            // 3. Save file metadata via POST /api/v1/{referenceId}/file/dms
+            await saveDocumentMetadata(shortNote.id, userId, selectedFiles, presignedItems);
+
+            // 4. Update attachment count on Short Note via PATCH /api/v1/short-note/{shortNoteId}?attachement=...
+            const uploadedCount = selectedFiles.length;
+            const newAttachmentCount = existingCount + uploadedCount;
+            await updateShortNoteAttachmentCount(shortNote.id, userId, newAttachmentCount);
+
+            setSelectedFiles([]);
+            setUploadMessage(
+                `${uploadedCount} file${uploadedCount > 1 ? "s" : ""} uploaded and saved successfully.`
+            );
+            attachmentCountRef.current = newAttachmentCount;
+            setShortNote((prev) =>
+                prev ? { ...prev, numberOfAttachments: newAttachmentCount } : null
+            );
+            setAttachmentRefreshKey((prev) => prev + 1);
+        } catch (err: any) {
+            console.error("Attachment upload flow error:", err);
+            setUploadError(err.message || "Failed to complete attachment upload.");
+        } finally {
+            setUploadingFiles(false);
+        }
+    };
+
+    // ==========================================
+    // GET FILE NAME FROM PRESIGNED URL
+    // ==========================================
+    const thisGetFileName = (url: string, index: number) => {
+        try {
+            const pathname = new URL(url).pathname;
+            const encodedName = pathname.split("/").pop();
+
+            if (!encodedName) {
+                return `Attachment ${index + 1}`;
+            }
+
+            let fileName = decodeURIComponent(encodedName);
+            const uuidPrefix =
+                /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_/i;
+
+            fileName = fileName.replace(uuidPrefix, "");
+            return fileName || `Attachment ${index + 1}`;
+        } catch {
             return `Attachment ${index + 1}`;
         }
+    };
 
-        let fileName = decodeURIComponent(encodedName);
-        const uuidPrefix =
-            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_/i;
+    // ==========================================
+    // FORMAT DATE IN IST
+    // ==========================================
+    const formatDate = (dateValue?: string) => {
+        if (!dateValue) return "Not available";
+        const date = new Date(dateValue);
 
-        fileName = fileName.replace(uuidPrefix, "");
-        return fileName || `Attachment ${index + 1}`;
-    } catch {
-        return `Attachment ${index + 1}`;
-    }
-};
+        if (Number.isNaN(date.getTime())) {
+            return "Invalid date";
+        }
 
-// ==========================================
-// FORMAT DATE IN IST
-// ==========================================
-const formatDate = (dateValue?: string) => {
-    if (!dateValue) return "Not available";
-    const date = new Date(dateValue);
+        return date.toLocaleString("en-IN", {
+            day: "2-digit",
+            month: "long",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: true,
+            timeZone: "Asia/Kolkata"
+        });
+    };
 
-    if (Number.isNaN(date.getTime())) {
-        return "Invalid date";
-    }
+    // ==========================================
+    // CHECK IMAGE
+    // ==========================================
+    const isImage = (attachment: Attachment) => {
+        if (attachment.contentType?.startsWith("image/")) {
+            return true;
+        }
+        return /\.(jpg|jpeg|png|gif|webp|bmp|svg)$/i.test(attachment.fileName);
+    };
 
-    return date.toLocaleString("en-IN", {
-        day: "2-digit",
-        month: "long",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: true,
-        timeZone: "Asia/Kolkata"
-    });
-};
+    // ==========================================
+    // OPEN DOCUMENT ATTACHMENT
+    // ==========================================
+    const handleOpenDocument = (attachment: Attachment) => {
+        setOpeningAttachment(attachment.downloadUrl);
 
-// ==========================================
-// CHECK IMAGE
-// ==========================================
-const isImage = (attachment: Attachment) => {
-    if (attachment.contentType?.startsWith("image/")) {
-        return true;
-    }
-    return /\.(jpg|jpeg|png|gif|webp|bmp|svg)$/i.test(attachment.fileName);
-};
+        const documentWindow = window.open(attachment.downloadUrl, "_blank");
 
-// ==========================================
-// OPEN DOCUMENT ATTACHMENT
-// ==========================================
-const handleOpenDocument = (attachment: Attachment) => {
-    setOpeningAttachment(attachment.downloadUrl);
+        if (!documentWindow) {
+            setOpeningAttachment(null);
+            setAttachmentError(
+                "The document could not be opened. Please allow pop-ups and try again."
+            );
+            return;
+        }
 
-    const documentWindow = window.open(attachment.downloadUrl, "_blank");
+        let spinnerCleared = false;
+        const clearSpinner = () => {
+            if (spinnerCleared) return;
+            spinnerCleared = true;
+            window.clearTimeout(fallbackTimer);
+            setOpeningAttachment((current) =>
+                current === attachment.downloadUrl ? null : current
+            );
+        };
 
-    if (!documentWindow) {
-        setOpeningAttachment(null);
-        setAttachmentError(
-            "The document could not be opened. Please allow pop-ups and try again."
-        );
-        return;
-    }
+        const fallbackTimer = window.setTimeout(clearSpinner, 15000);
 
-    let spinnerCleared = false;
-    const clearSpinner = () => {
-        if (spinnerCleared) return;
-        spinnerCleared = true;
-        window.clearTimeout(fallbackTimer);
-        setOpeningAttachment((current) =>
-            current === attachment.downloadUrl ? null : current
+        try {
+            documentWindow.addEventListener("load", clearSpinner, { once: true });
+        } catch {
+            // Fallback timer handles cleanup
+        }
+    };
+
+    // ==========================================
+    // RENDER CLICKABLE URLS
+    // ==========================================
+    const renderContentLine = (line: string, index: number) => {
+        const urlPattern = /(https?:\/\/[^\s]+)/g;
+        const parts = line.split(urlPattern);
+
+        return (
+            <p className="short-note-content-line" key={index}>
+                {parts.map((part, partIndex) => {
+                    if (/^https?:\/\//i.test(part)) {
+                        const cleanUrl = part.replace(/[.,;!?]+$/, "");
+
+                        return (
+                            <a
+                                key={partIndex}
+                                href={cleanUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="short-note-link"
+                            >
+                                {cleanUrl} ↗
+                            </a>
+                        );
+                    }
+
+                    return <span key={partIndex}>{part}</span>;
+                })}
+            </p>
         );
     };
 
-    const fallbackTimer = window.setTimeout(clearSpinner, 15000);
-
-    try {
-        documentWindow.addEventListener("load", clearSpinner, { once: true });
-    } catch {
-        // Fallback timer handles cleanup
-    }
-};
-
-// ==========================================
-// RENDER CLICKABLE URLS
-// ==========================================
-const renderContentLine = (line: string, index: number) => {
-    const urlPattern = /(https?:\/\/[^\s]+)/g;
-    const parts = line.split(urlPattern);
-
-    return (
-        <p className="short-note-content-line" key={index}>
-            {parts.map((part, partIndex) => {
-                if (/^https?:\/\//i.test(part)) {
-                    const cleanUrl = part.replace(/[.,;!?]+$/, "");
-
-                    return (
-                        <a
-                            key={partIndex}
-                            href={cleanUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="short-note-link"
-                        >
-                            {cleanUrl} ↗
-                        </a>
-                    );
-                }
-
-                return <span key={partIndex}>{part}</span>;
-            })}
-        </p>
-    );
-};
-
-// ==========================================
-// LOADING & ERROR STATES
-// ==========================================
-if (loading) {
-    return (
-        <main className="short-note-view-container">
-            <div className="short-note-state">
-                <span className="short-note-spinner" />
-                <h3>Loading short note...</h3>
-            </div>
-        </main>
-    );
-}
-
-if (error) {
-    return (
-        <main className="short-note-view-container">
-            <div className="short-note-state short-note-error-card">
-                <h2>Unable to load note</h2>
-                <h4>{error}</h4>
-                <div
-                    className="short-note-error-actions"
-                    style={{
-                        display: "flex",
-                        flexWrap: "wrap",
-                        justifyContent: "center",
-                        alignItems: "center",
-                        gap: "12px",
-                        marginTop: "18px"
-                    }}
-                >
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setError("");
-                            setLoading(true);
-                            setRetryCount((current) => current + 1);
-                        }}
-                        style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: "8px",
-                            padding: "10px 20px",
-                            border: "1px solid #0d6efd",
-                            borderRadius: "8px",
-                            backgroundColor: "#0d6efd",
-                            color: "#ffffff",
-                            fontSize: "14px",
-                            fontWeight: 600,
-                            lineHeight: 1.5,
-                            cursor: "pointer",
-                            boxShadow: "0 2px 6px rgba(13, 110, 253, 0.2)"
-                        }}
-                    >
-                        <span aria-hidden="true">↻</span>
-                        Try Again
-                    </button>
-                    <Link
-                        to="/get-all-short-notes"
-                        className="short-note-back-button"
-                    >
-                        ← Back to Short Notes
-                    </Link>
+    // ==========================================
+    // LOADING & ERROR STATES
+    // ==========================================
+    if (loading) {
+        return (
+            <main className="short-note-view-container">
+                <div className="short-note-state">
+                    <span className="short-note-spinner" />
+                    <h3>Loading short note...</h3>
                 </div>
-            </div>
-        </main>
-    );
-}
+            </main>
+        );
+    }
 
-if (!shortNote) {
+    if (error) {
+        return (
+            <main className="short-note-view-container">
+                <div className="short-note-state short-note-error-card">
+                    <h2>Unable to load note</h2>
+                    <h4>{error}</h4>
+                    <div
+                        className="short-note-error-actions"
+                        style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            justifyContent: "center",
+                            alignItems: "center",
+                            gap: "12px",
+                            marginTop: "18px"
+                        }}
+                    >
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setError("");
+                                setLoading(true);
+                                setRetryCount((current) => current + 1);
+                            }}
+                            style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                gap: "8px",
+                                padding: "10px 20px",
+                                border: "1px solid #0d6efd",
+                                borderRadius: "8px",
+                                backgroundColor: "#0d6efd",
+                                color: "#ffffff",
+                                fontSize: "14px",
+                                fontWeight: 600,
+                                lineHeight: 1.5,
+                                cursor: "pointer",
+                                boxShadow: "0 2px 6px rgba(13, 110, 253, 0.2)"
+                            }}
+                        >
+                            <span aria-hidden="true">↻</span>
+                            Try Again
+                        </button>
+                        <Link
+                            to="/get-all-short-notes"
+                            className="short-note-back-button"
+                        >
+                            ← Back to Short Notes
+                        </Link>
+                    </div>
+                </div>
+            </main>
+        );
+    }
+
+    if (!shortNote) {
+        return (
+            <main className="short-note-view-container">
+                <div className="short-note-state">
+                    <h2>Short note not found</h2>
+                    <Link to="/get-all-short-notes">Back to Short Notes</Link>
+                </div>
+            </main>
+        );
+    }
+
+    const contentLines = (shortNote.content || "")
+        .split(/\r?\n/)
+        .filter((line: string) => line.trim() !== "");
+
+    const existingAttachmentCount = shortNote.downloadUrl.length || 0;
+    const totalUsedSlots = existingAttachmentCount + selectedFiles.length;
+    const isLimitReached = totalUsedSlots >= MAX_ATTACHMENTS;
+
     return (
-        <main className="short-note-view-container">
-            <div className="short-note-state">
-                <h2>Short note not found</h2>
-                <Link to="/get-all-short-notes">Back to Short Notes</Link>
-            </div>
-        </main>
-    );
-}
-
-const contentLines = (shortNote.content || "")
-    .split(/\r?\n/)
-    .filter((line: string) => line.trim() !== "");
-
-return (
-    <>
-        <style>{`
+        <>
+            <style>{`
                 .short-note-error-actions {
                     display: flex;
                     flex-wrap: wrap;
@@ -527,175 +894,344 @@ return (
                 .short-note-attachment-loading p {
                     margin: 0;
                 }
+                .short-note-attachments-header {
+                    display: flex;
+                    flex-wrap: wrap;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 12px;
+                    margin-bottom: 12px;
+                }
+                .short-note-attachment-upload-controls {
+                    display: flex;
+                    flex-wrap: wrap;
+                    align-items: center;
+                    gap: 10px;
+                }
+                .short-note-attach-btn {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 6px;
+                    padding: 8px 14px;
+                    border: 1px solid #0d6efd;
+                    border-radius: 8px;
+                    background-color: #ffffff;
+                    color: #0d6efd;
+                    font-size: 13px;
+                    font-weight: 600;
+                    cursor: pointer;
+                }
+                .short-note-attach-btn:hover:not(:disabled) {
+                    background-color: #f0f6ff;
+                }
+                .short-note-attach-btn:disabled {
+                    opacity: 0.55;
+                    cursor: not-allowed;
+                }
+                .short-note-upload-submit-btn {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 6px;
+                    padding: 8px 14px;
+                    border: 1px solid #198754;
+                    border-radius: 8px;
+                    background-color: #198754;
+                    color: #ffffff;
+                    font-size: 13px;
+                    font-weight: 600;
+                    cursor: pointer;
+                }
+                .short-note-upload-submit-btn:disabled {
+                    opacity: 0.65;
+                    cursor: not-allowed;
+                }
+                .short-note-selected-files-box {
+                    margin-top: 10px;
+                    margin-bottom: 12px;
+                    padding: 10px 12px;
+                    border: 1px dashed #cbd5e1;
+                    border-radius: 8px;
+                    background-color: #f8fafc;
+                }
+                .short-note-selected-file-chip {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 8px;
+                    padding: 4px 10px;
+                    margin: 4px 6px 4px 0;
+                    border-radius: 6px;
+                    background-color: #e2e8f0;
+                    color: #0f172a;
+                    font-size: 12px;
+                    font-weight: 500;
+                }
+                .short-note-remove-file-btn {
+                    border: 0;
+                    background: transparent;
+                    color: #dc2626;
+                    font-weight: 700;
+                    cursor: pointer;
+                    padding: 0 2px;
+                }
                 @keyframes short-note-document-spin {
                     to { transform: rotate(360deg); }
                 }
             `}</style>
-        <main className="short-note-view-container">
-            <div className="short-note-view-topbar">
-                <Link to="/get-all-short-notes" className="short-note-back-button">
-                    ← Back to Short Notes
-                </Link>
-                <div className="short-note-view-actions">
-                    <button type="button" className="sn-delete-button"
-                        onClick={handleDeleteShortNote} aria-label="Delete 5 days Kerala trip palaces " fdprocessedid="1e7ji">Delete</button>
-                    <Link to={`/short-note/${shortNote.id}/update`} className="short-note-edit-button">
-                        ✎ Edit Note
+            <main className="short-note-view-container">
+                <div className="short-note-view-topbar">
+                    <Link to="/get-all-short-notes" className="short-note-back-button">
+                        ← Back to Short Notes
                     </Link>
-                </div>
-            </div>
-
-            <article className="short-note-detail-card">
-                <div className="short-note-detail-header">
-                    <div className="short-note-detail-meta">
-                        <span className="short-note-category-badge">
-                            {shortNote.categoryId || "Uncategorized"}
-                        </span>
-                        <span className="short-note-type">SHORT NOTE</span>
+                    <div className="short-note-view-actions">
+                        <button
+                            type="button"
+                            className="sn-delete-button"
+                            onClick={handleDeleteShortNote}
+                            aria-label={`Delete ${shortNote.title || "note"}`}
+                        >
+                            Delete
+                        </button>
+                        <Link to={`/short-note/${shortNote.id}/update`} className="short-note-edit-button">
+                            ✎ Edit Note
+                        </Link>
                     </div>
-                    <h1 className="short-note-detail-title">
-                        {shortNote.title || "Untitled Note"}
-                    </h1>
-                    <p className="short-note-detail-subtitle">Your saved note and information</p>
                 </div>
 
-                <div className="short-note-detail-divider" />
-
-                <section className="short-note-detail-body">
-                    <h3 className="short-note-section-title">Note Content</h3>
-                    {contentLines.length > 0 ? (
-                        <div className="short-note-formatted-content">
-                            {contentLines.map((line: string, index: number) =>
-                                renderContentLine(line, index)
-                            )}
+                <article className="short-note-detail-card">
+                    <div className="short-note-detail-header">
+                        <div className="short-note-detail-meta">
+                            <span className="short-note-category-badge">
+                                {shortNote.categoryId || "Uncategorized"}
+                            </span>
+                            <span className="short-note-type">SHORT NOTE</span>
                         </div>
-                    ) : (
-                        <p className="short-note-no-content">No content available.</p>
-                    )}
-                </section>
+                        <h1 className="short-note-detail-title">
+                            {shortNote.title || "Untitled Note"}
+                        </h1>
+                        <p className="short-note-detail-subtitle">Your saved note and information</p>
+                    </div>
 
-                {/* DMS ATTACHMENTS SECTION */}
-                <div className="short-note-detail-divider" />
-                <section className="short-note-attachments">
-                    <h3 className="short-note-section-title">
-                        {attachmentLoading
-                            ? "Attachments"
-                            : `Attachments (${shortNote.downloadUrl.length})`}
-                    </h3>
+                    <div className="short-note-detail-divider" />
 
-                    {attachmentLoading && (
-                        <div className="short-note-attachment-loading">
-                            <img
-                                src="/professional-dms-loader.gif"
-                                alt="Loading attachments"
-                                className="short-note-dms-loading-gif"
-                            />
-                            <p>Retrieving attachments from DMS...</p>
-                        </div>
-                    )}
-
-                    {!attachmentLoading && shortNote.downloadUrl.length > 0 && (
-                        <div className="short-note-attachment-grid">
-                            {shortNote.downloadUrl.map((attachment, index) => {
-                                const fileName = attachment.fileName;
-                                const image = isImage(attachment);
-
-                                return (
-                                    <div
-                                        className="short-note-attachment-card"
-                                        key={`${attachment.downloadUrl}-${index}`}
-                                    >
-                                        {image ? (
-                                            <a
-                                                href={attachment.downloadUrl}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="short-note-image-link"
-                                            >
-                                                <img
-                                                    src={attachment.downloadUrl}
-                                                    alt={fileName}
-                                                    className="short-note-attachment-image"
-                                                    loading="lazy"
-                                                />
-                                            </a>
-                                        ) : (
-                                            <div className="short-note-file-icon">
-                                                <button
-                                                    type="button"
-                                                    className="short-note-document-open-button"
-                                                    onClick={() => handleOpenDocument(attachment)}
-                                                    disabled={openingAttachment === attachment.downloadUrl}
-                                                    aria-label={`Open ${fileName}`}
-                                                    title={`Open ${fileName}`}
-                                                >
-                                                    {openingAttachment === attachment.downloadUrl ? (
-                                                        <span
-                                                            className="short-note-document-spinner"
-                                                            aria-label="Opening document"
-                                                        />
-                                                    ) : (
-                                                        "📄"
-                                                    )}
-                                                </button>
-                                            </div>
-                                        )}
-
-                                        <div className="short-note-attachment-info">
-                                            <span className="short-note-attachment-name" title={fileName}>
-                                                {fileName}
-                                            </span>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    )}
-
-                    {!attachmentLoading && shortNote.downloadUrl.length === 0 && !attachmentError && (
-                        <p className="text-muted small my-2">No attachments found for this note.</p>
-                    )}
-
-                    {attachmentError && (
-                        <div className="short-note-error-card p-3 border rounded bg-light text-center mt-3">
-                            <div className="text-danger fw-semibold mb-1">
-                                ⚠️ DMS Gateway Timeout (502)
+                    <section className="short-note-detail-body">
+                        <h3 className="short-note-section-title">Note Content</h3>
+                        {contentLines.length > 0 ? (
+                            <div className="short-note-formatted-content">
+                                {contentLines.map((line: string, index: number) =>
+                                    renderContentLine(line, index)
+                                )}
                             </div>
-                            <p className="text-muted small mb-2">
-                                {attachmentError}
-                            </p>
-                            <button
-                                className="btn btn-sm btn-outline-primary"
-                                onClick={() => window.location.reload()}
-                            >
-                                🔄 Retry Loading Attachments
-                            </button>
+                        ) : (
+                            <p className="short-note-no-content">No content available.</p>
+                        )}
+                    </section>
+
+                    {/* DMS ATTACHMENTS SECTION */}
+                    <div className="short-note-detail-divider" />
+                    <section className="short-note-attachments">
+                        <div className="short-note-attachments-header">
+                            <h3 className="short-note-section-title" style={{ margin: 0 }}>
+                                {attachmentLoading
+                                    ? `Attachments (Max ${MAX_ATTACHMENTS})`
+                                    : `Attachments (${existingAttachmentCount}/${MAX_ATTACHMENTS})`}
+                            </h3>
+
+                            <div className="short-note-attachment-upload-controls">
+                                <input
+                                    ref={fileInputRef}
+                                    type="file"
+                                    multiple
+                                    accept=".jpg,.jpeg,.png,.gif,.pdf,image/jpeg,image/png,image/gif,application/pdf"
+                                    onChange={handleFileChange}
+                                    style={{ display: "none" }}
+                                />
+
+                                <button
+                                    type="button"
+                                    className="short-note-attach-btn"
+                                    onClick={handleOpenFilePicker}
+                                    disabled={uploadingFiles || isLimitReached}
+                                    title={
+                                        isLimitReached
+                                            ? `Maximum ${MAX_ATTACHMENTS} files allowed`
+                                            : "Select JPG, PNG, GIF, or PDF (max 3 files)"
+                                    }
+                                >
+                                    📎 Attachment
+                                </button>
+
+                                {selectedFiles.length > 0 && (
+                                    <button
+                                        type="button"
+                                        className="short-note-upload-submit-btn"
+                                        onClick={handleUploadAttachments}
+                                        disabled={uploadingFiles}
+                                    >
+                                        {uploadingFiles
+                                            ? "Uploading..."
+                                            : `Upload (${selectedFiles.length})`}
+                                    </button>
+                                )}
+                            </div>
                         </div>
-                    )}
-                </section>
 
-                <div className="short-note-detail-divider" />
+                        <p className="text-muted small mb-2">
+                            Allowed formats: JPG, PNG, GIF, PDF • Maximum {MAX_ATTACHMENTS} files per note.
+                        </p>
 
-                <section className="short-note-detail-footer">
-                    <div className="short-note-info-item">
-                        <span className="short-note-info-label">Short ID</span>
-                        <span className="short-note-info-value note-id">{shortNote.id}</span>
-                    </div>
-                    <div className="short-note-info-item">
-                        <span className="short-note-info-label">Created At</span>
-                        <span className="short-note-info-value">{formatDate(shortNote.createdAt)}</span>
-                    </div>
-                    {shortNote.updatedAt && (
+                        {selectedFiles.length > 0 && (
+                            <div className="short-note-selected-files-box">
+                                <div className="small fw-semibold mb-1">
+                                    Selected files ({totalUsedSlots}/{MAX_ATTACHMENTS} slots used):
+                                </div>
+                                <div>
+                                    {selectedFiles.map((file, idx) => (
+                                        <span
+                                            key={`${file.name}-${file.size}-${idx}`}
+                                            className="short-note-selected-file-chip"
+                                        >
+                                            <span>{file.name}</span>
+                                            <button
+                                                type="button"
+                                                className="short-note-remove-file-btn"
+                                                onClick={() => handleRemoveSelectedFile(idx)}
+                                                disabled={uploadingFiles}
+                                                aria-label={`Remove ${file.name}`}
+                                            >
+                                                ×
+                                            </button>
+                                        </span>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {uploadError && (
+                            <div className="alert alert-danger py-2 px-3 small my-2" role="alert">
+                                {uploadError}
+                            </div>
+                        )}
+
+                        {uploadMessage && (
+                            <div className="alert alert-success py-2 px-3 small my-2" role="status">
+                                {uploadMessage}
+                            </div>
+                        )}
+
+                        {attachmentLoading && (
+                            <div className="short-note-attachment-loading">
+                                <img
+                                    src="/professional-dms-loader.gif"
+                                    alt="Loading attachments"
+                                    className="short-note-dms-loading-gif"
+                                />
+                                <p>Retrieving attachments from DMS...</p>
+                            </div>
+                        )}
+
+                        {!attachmentLoading && shortNote.downloadUrl.length > 0 && (
+                            <div className="short-note-attachment-grid">
+                                {shortNote.downloadUrl.map((attachment, index) => {
+                                    const fileName = attachment.fileName;
+                                    const image = isImage(attachment);
+
+                                    return (
+                                        <div
+                                            className="short-note-attachment-card"
+                                            key={`${attachment.downloadUrl}-${index}`}
+                                        >
+                                            {image ? (
+                                                <a
+                                                    href={attachment.downloadUrl}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="short-note-image-link"
+                                                >
+                                                    <img
+                                                        src={attachment.downloadUrl}
+                                                        alt={fileName}
+                                                        className="short-note-attachment-image"
+                                                        loading="lazy"
+                                                    />
+                                                </a>
+                                            ) : (
+                                                <div className="short-note-file-icon">
+                                                    <button
+                                                        type="button"
+                                                        className="short-note-document-open-button"
+                                                        onClick={() => handleOpenDocument(attachment)}
+                                                        disabled={openingAttachment === attachment.downloadUrl}
+                                                        aria-label={`Open ${fileName}`}
+                                                        title={`Open ${fileName}`}
+                                                    >
+                                                        {openingAttachment === attachment.downloadUrl ? (
+                                                            <span
+                                                                className="short-note-document-spinner"
+                                                                aria-label="Opening document"
+                                                            />
+                                                        ) : (
+                                                            "📄"
+                                                        )}
+                                                    </button>
+                                                </div>
+                                            )}
+
+                                            <div className="short-note-attachment-info">
+                                                <span className="short-note-attachment-name" title={fileName}>
+                                                    {fileName}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {!attachmentLoading && shortNote.downloadUrl.length === 0 && !attachmentError && (
+                            <p className="text-muted small my-2">No attachments found for this note.</p>
+                        )}
+
+                        {attachmentError && (
+                            <div className="short-note-error-card p-3 border rounded bg-light text-center mt-3">
+                                <div className="text-danger fw-semibold mb-1">
+                                    ⚠️ DMS Gateway Timeout (502)
+                                </div>
+                                <p className="text-muted small mb-2">
+                                    {attachmentError}
+                                </p>
+                                <button
+                                    type="button"
+                                    className="btn btn-sm btn-outline-primary"
+                                    onClick={() => setAttachmentRefreshKey((prev) => prev + 1)}
+                                >
+                                    🔄 Retry Loading Attachments
+                                </button>
+                            </div>
+                        )}
+                    </section>
+
+                    <div className="short-note-detail-divider" />
+
+                    <section className="short-note-detail-footer">
                         <div className="short-note-info-item">
-                            <span className="short-note-info-label">Updated At</span>
-                            <span className="short-note-info-value">{formatDate(shortNote.updatedAt)}</span>
+                            <span className="short-note-info-label">Short ID</span>
+                            <span className="short-note-info-value note-id">{shortNote.id}</span>
                         </div>
-                    )}
-                </section>
-            </article>
-        </main>
-    </>
-);
+                        <div className="short-note-info-item">
+                            <span className="short-note-info-label">Created At</span>
+                            <span className="short-note-info-value">{formatDate(shortNote.createdAt)}</span>
+                        </div>
+                        {shortNote.updatedAt && (
+                            <div className="short-note-info-item">
+                                <span className="short-note-info-label">Updated At</span>
+                                <span className="short-note-info-value">{formatDate(shortNote.updatedAt)}</span>
+                            </div>
+                        )}
+                    </section>
+                </article>
+            </main>
+        </>
+    );
 }
 
 export default ShortNoteView;
