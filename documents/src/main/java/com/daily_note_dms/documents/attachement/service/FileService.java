@@ -52,7 +52,7 @@ public class FileService {
             fileEntity.setContentType(e.getContentType());
             fileEntity.setCreatedAt(LocalDate.now());
             fileEntity.setUserId(e.getUserId());
-            fileEntity.setId(String.valueOf(System.nanoTime() + 1));
+            fileEntity.setId(noteId);
             fileName.add(e.getFileName());
             return fileEntity;
         }).collect(Collectors.toList());

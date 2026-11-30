@@ -36,9 +36,9 @@ public class FileController {
     @GetMapping("/presigned")
     public ResponseEntity<?> createPresignedURL(@PathVariable String referenceId,
                                                 @RequestParam List<String> fileName,
-                                                @RequestParam(required = true) String contentType) {
+                                                @RequestParam String contentType) {
         return new ResponseEntity<>(fileService
-                .getPresignedURL(referenceId,contentType, fileName), HttpStatus.CREATED);
+                .getPresignedURL(referenceId, contentType, fileName), HttpStatus.CREATED);
     }
 
 }

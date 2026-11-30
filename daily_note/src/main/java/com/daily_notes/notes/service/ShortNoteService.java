@@ -22,4 +22,6 @@ public interface ShortNoteService {
             throws Exception;
 
     ApiResponse getShortNoteById(String userId, String shortNoteId);
+
+    ApiResponse handleShortNoteUpdateRequest(String userId, String noteId, Integer attachement);
 }

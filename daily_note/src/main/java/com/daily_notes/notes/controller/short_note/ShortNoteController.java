@@ -1,6 +1,7 @@
 package com.daily_notes.notes.controller.short_note;
 
 import com.daily_notes.notes.dto.CreateShortNoteDto;
+import com.daily_notes.notes.records.ApiResponse;
 import com.daily_notes.notes.service.ShortNoteService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -75,6 +76,16 @@ public class ShortNoteController {
         }
 
         return ResponseEntity.ok(Map.of("data", result));
+    }
+
+    @PatchMapping("/{shortNoteId}")
+    public ResponseEntity<ApiResponse> handleShortNoteUpdateRequest(@RequestHeader String userId,
+                                                                    @PathVariable String shortNoteId,
+                                                                    @RequestParam Integer attachment) {
+
+        return new ResponseEntity<>(shortNoteService
+                .handleShortNoteUpdateRequest(userId, shortNoteId, attachment),
+                HttpStatus.OK);
     }
 
     @DeleteMapping("/{shortNoteId}")

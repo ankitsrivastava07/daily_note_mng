@@ -197,4 +197,22 @@ public class ShortNoteServiceImpl implements ShortNoteService {
                 .success(Boolean.TRUE)
                 .message("Short note deleted successfully");
     }
+
+    @Override
+    public ApiResponse handleShortNoteUpdateRequest(String userId, String noteId, Integer attachment) {
+        logger.info("Short Entity Update Request for id: {}, userId: {}", noteId, userId);
+
+        ShortNoteEntity shortNote =
+                shortNoteDao.getShortNoteById(userId, noteId);
+        if (shortNote == null) {
+            logger.info("Short Entity Not Found for id: {}, userId: {}", noteId, userId);
+            throw new ShortEntityNotFoundException("Short note not found.");
+        }
+        shortNote.setAttachement(attachment);
+        shortNoteDao.updateShortNote(shortNote);
+        return new ApiResponse()
+                .data(shortNote)
+                .message("Successfully process")
+                .success(Boolean.TRUE);
+    }
 }

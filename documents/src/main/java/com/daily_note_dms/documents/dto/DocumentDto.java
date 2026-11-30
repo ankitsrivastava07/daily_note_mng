@@ -6,6 +6,9 @@ import org.springframework.stereotype.Component;
 public class DocumentDto {
 
     private String fileName;
+    private String contentType;
+    private Long fileSize;
+    private String userId;
 
     public String getFileName() {
         return fileName;
@@ -38,8 +41,4 @@ public class DocumentDto {
     public void setUserId(String userId) {
         this.userId = userId;
     }
-
-    private String contentType;
-    private Long fileSize;
-    private String userId;
 }
