@@ -47,16 +47,6 @@ function App() {
             </div>
           </Link>
 
-          {/* Mobile Hamburger Toggle Button */}
-          <button
-            className="tcs-mobile-toggle"
-            style={tcsNavStyles.mobileToggleBtn}
-            onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-            aria-label="Toggle Menu"
-          >
-            {mobileMenuOpen ? '✕' : '☰'}
-          </button>
-
           {/* Main Navigation (Responsive via CSS classes) */}
           <nav className={mobileMenuOpen ? 'tcs-main-nav-mobile' : 'tcs-main-nav-desktop'} style={tcsNavStyles.mainNav}>
             <div
