@@ -43,7 +43,6 @@ public class FileService {
         logger.info(" Save Documents are {}", documentDtos);
 
         DocumentDao documentDao = applicationContext.getBean(DocumentDao.class);
-        List<String> fileName = new ArrayList<>();
         List<DocumentEntity> list = documentDtos.stream().map(e -> {
             DocumentEntity fileEntity = new DocumentEntity();
             fileEntity.setReferenceId(noteId);
@@ -53,7 +52,6 @@ public class FileService {
             fileEntity.setCreatedAt(LocalDate.now());
             fileEntity.setUserId(e.getUserId());
             fileEntity.setId(String.valueOf(System.nanoTime() + 1));
-            fileName.add(e.getFileName());
             return fileEntity;
         }).collect(Collectors.toList());
         documentDao.saveDocument(list);
