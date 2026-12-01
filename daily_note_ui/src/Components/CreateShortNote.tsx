@@ -1,10 +1,9 @@
 import React, { useState, useRef, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
 import VideoRecorderComponent from './VideoRecorderComponent';
 
 const MAX_FILES = 3;
 
-const ALLOWED_EXTENSIONS = ['.png', '.gif', '.jpg', '.pdf'];
+const ALLOWED_EXTENSIONS = ['.png', '.gif', '.jpg', '.jpeg', '.pdf'];
 const ALLOWED_MIME_TYPES = new Set([
   'image/png',
   'image/gif',
@@ -45,7 +44,6 @@ export const CreateShortNote: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const submittingRef = useRef(false);
-  const navigate = useNavigate();
 
   const dmsApiBaseUrl = import.meta.env.VITE_DMS_API_BASE_URL || 'http://localhost:9095';
   const userId = localStorage.getItem('userId') || 'ankit0397';
@@ -58,12 +56,49 @@ export const CreateShortNote: React.FC = () => {
 
   const handleVideoUploadSuccess = (fileName: string) => {
     setAttachedVideoKey(fileName);
-    setSuccessMsg('Video recording attach ho gayi hai.');
+    setSuccessMsg('Video recording attach succsesfully.');
+  };
+
+  const saveDocumentMetadata = async (
+    file: File,
+    refId: string,
+    dmsId: number | string | undefined,
+    uploadUrl: string
+  ) => {
+    const cleanUrl = uploadUrl.split('?')[0];
+    const objectKey = cleanUrl.includes('.amazonaws.com/')
+      ? decodeURIComponent(cleanUrl.split('.amazonaws.com/')[1])
+      : undefined;
+
+    const saveUrl = `${dmsApiBaseUrl}/api/v1/${encodeURIComponent(refId)}/file/dms`;
+
+    const metadataItem = {
+      id: dmsId,
+      fileName: file.name,
+      contentType: file.type || 'application/octet-stream',
+      size: file.size,
+      objectKey,
+    };
+
+    const saveRes = await fetch(saveUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        userId,
+      },
+      body: JSON.stringify([metadataItem]),
+    });
+
+    if (!saveRes.ok) {
+      const errText = await saveRes.text().catch(() => '');
+      throw new Error(`DMS metadata save failed: ${saveRes.status} ${errText}`);
+    }
   };
 
   const uploadSingleAttachmentToDms = async (file: File, refId: string) => {
-    const contentType = file.type;
+    const contentType = file.type || 'application/octet-stream';
 
+    // 1. Fetch presigned URL and DMS id
     const presignUrl =
       `${dmsApiBaseUrl}/api/v1/${encodeURIComponent(refId)}/file/dms/presigned` +
       `?fileName=${encodeURIComponent(file.name)}` +
@@ -72,7 +107,7 @@ export const CreateShortNote: React.FC = () => {
     const presignRes = await fetch(presignUrl, {
       method: 'GET',
       headers: {
-        // auth token header agar lagta ho toh yahan add karo
+        userId,
       },
     });
 
@@ -80,18 +115,19 @@ export const CreateShortNote: React.FC = () => {
       throw new Error(`Presigned URL request failed: ${presignRes.status}`);
     }
 
-    const presignJson = await presignRes.json();
-    const uploadUrl: string | undefined = Array.isArray(presignJson?.data)
-      ? presignJson.data[0]
-      : typeof presignJson?.data === 'string'
-        ? presignJson.data
-        : undefined;
+    const payload = await presignRes.json();
+    console.log('Presign response:', payload);
+
+    const firstItem = payload?.data?.[0];
+    const uploadUrl: string | undefined = firstItem?.url;
+    const dmsId: number | string | undefined = firstItem?.id ?? firstItem?.fileId;
 
     if (!uploadUrl) {
       throw new Error('Presigned upload URL missing in response');
     }
 
-    const putRes = await fetch(uploadUrl, {
+    // 2. Direct upload to S3 via PUT
+    const s3Res = await fetch(uploadUrl, {
       method: 'PUT',
       headers: {
         'Content-Type': contentType,
@@ -99,11 +135,15 @@ export const CreateShortNote: React.FC = () => {
       body: file,
     });
 
-    if (!putRes.ok) {
-      throw new Error(`S3 PUT failed: ${putRes.status}`);
+    if (!s3Res.ok) {
+      const s3Err = await s3Res.text().catch(() => '');
+      throw new Error(`S3 PUT failed: ${s3Res.status} ${s3Err}`);
     }
 
-    return uploadUrl;
+    // 3. Save document metadata in DMS with id
+    await saveDocumentMetadata(file, refId, dmsId, uploadUrl);
+
+    return { uploadUrl, dmsId };
   };
 
   const uploadAllAttachmentsToDms = async (files: File[], refId: string) => {
@@ -154,7 +194,7 @@ export const CreateShortNote: React.FC = () => {
     const messages: string[] = [];
     if (invalidFiles.length > 0) {
       messages.push(
-        `Sirf PNG, GIF, JPG aur PDF files allow hain. Reject hui: ${invalidFiles.join(', ')}`
+        ` PNG, GIF, JPG aur PDF files allowed. : ${invalidFiles.join(', ')}`
       );
     }
     if (remainingSlots <= 0) {
@@ -181,6 +221,19 @@ export const CreateShortNote: React.FC = () => {
       return prev.filter((_, idx) => idx !== indexToRemove);
     });
     setError(null);
+  };
+
+  const resetForm = () => {
+    setTitle('');
+    setCategoryType('Other');
+    setContent('');
+    setAttachedVideoKey(null);
+    setSelectedFiles([]);
+    setUploadedDocNames([]);
+    setError(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -250,7 +303,7 @@ export const CreateShortNote: React.FC = () => {
       }
 
       setSuccessMsg('Saved successfully.');
-      // navigate('/get-all-short-notes');
+      resetForm()
     } catch (err) {
       console.error('Save error:', err);
       setError('Unable to save this time. Try again.');
@@ -327,7 +380,7 @@ export const CreateShortNote: React.FC = () => {
             <input
               type="file"
               multiple
-              accept=".png,.gif,.jpg,.pdf,image/png,image/gif,image/jpeg,application/pdf"
+              accept=".png,.gif,.jpg,.jpeg,.pdf,image/png,image/gif,image/jpeg,application/pdf"
               ref={fileInputRef}
               onChange={handleFileChange}
               style={{ display: 'none' }}

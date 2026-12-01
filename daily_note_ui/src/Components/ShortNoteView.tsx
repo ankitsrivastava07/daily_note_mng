@@ -19,14 +19,17 @@ const ALLOWED_MIME_TYPES = new Set([
 ]);
 
 interface Attachment {
+    id?: string | number;
     fileName: string;
     downloadUrl: string;
+    key?: string;
     contentType?: string;
 }
 
 interface PresignedUploadItem {
     fileName: string;
     uploadUrl: string;
+    fileId?: string | number;
     objectKey?: string;
     method?: "PUT" | "POST";
     headers?: Record<string, string>;
@@ -53,10 +56,12 @@ const isAllowedFile = (file: File): boolean => {
     return ALLOWED_EXTENSIONS.test(file.name);
 };
 
+// Extract the complete S3 object key from a presigned S3 URL.
+// URL query parameters (X-Amz-*) are excluded automatically.
 const extractObjectKeyFromUrl = (url: string): string | undefined => {
     try {
         const pathname = new URL(url).pathname;
-        return pathname.replace(/^\/+/, "") || undefined;
+        return decodeURIComponent(pathname.replace(/^\/+/, "")) || undefined;
     } catch {
         return undefined;
     }
@@ -86,7 +91,7 @@ const normalizePresignedItems = (payload: any, files: File[]): PresignedUploadIt
             const uploadUrl =
                 typeof item === "string"
                     ? item
-                    : item?.uploadUrl || item?.presignedUrl || item?.url;
+                    : item?.uploadUrl || item?.presignedUrl || item?.downloadUrl || item?.url;
 
             if (typeof uploadUrl !== "string" || !uploadUrl.startsWith("http")) {
                 return null;
@@ -95,6 +100,12 @@ const normalizePresignedItems = (payload: any, files: File[]): PresignedUploadIt
             return {
                 fileName: item?.fileName || matchedFile?.name || `file-${index + 1}`,
                 uploadUrl,
+                fileId:
+                    item?.fileId ??
+                    (extractObjectKeyFromUrl(uploadUrl) || "")
+                        .split("/")
+                        .pop()
+                        ?.replace(/\.[^/.]+$/, ""),
                 objectKey: item?.objectKey || item?.key || extractObjectKeyFromUrl(uploadUrl),
                 method: (item?.method || "PUT").toUpperCase() === "POST" ? "POST" : "PUT",
                 headers: item?.headers && typeof item.headers === "object" ? item.headers : undefined,
@@ -117,6 +128,7 @@ function ShortNoteView() {
     const [attachmentLoading, setAttachmentLoading] = useState(false);
     const [openingAttachment, setOpeningAttachment] = useState<string | null>(null);
     const [retryCount, setRetryCount] = useState(0);
+    const [deletingId, setDeletingId] = useState<string | number | null>(null);
 
     // File upload state (max 3 files total: existing + selected)
     const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -125,22 +137,131 @@ function ShortNoteView() {
     const [uploadError, setUploadError] = useState("");
     const [attachmentRefreshKey, setAttachmentRefreshKey] = useState(0);
 
-    const handleDeleteShortNote = () => {
-        console.log("handleDeleteShortNote trigered!");
-        if (!window.confirm("Are you sure want to Delete ?")) {
+    const handleDeleteShortNote = async () => {
+        if (!window.confirm("Are you sure you want to delete this note?")) return;
+
+        try {
+            const res = await fetch(
+                `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(id || "")}`,
+                {
+                    method: "DELETE",
+                    headers: {
+                        "Content-Type": "application/json",
+                        userId: localStorage.getItem("userId") || DEFAULT_USER_ID
+                    }
+                }
+            );
+            if (!res.ok) {
+                const errText = await res.text().catch(() => "");
+                throw new Error(errText || `Delete failed (HTTP ${res.status})`);
+            }
+            navigate("/get-all-short-notes");
+        } catch (err: any) {
+            console.error("Note delete error:", err);
+            alert(err.message || "Failed to delete note.");
+        }
+    };
+
+    const updateShortNoteAttachmentCount = async (
+        noteId: string,
+        userId: string,
+        attachmentCount: number
+    ) => {
+        if (!API_BASE_URL) {
+            throw new Error("Note API URL is not configured.");
+        }
+
+        const patchUrl = `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(noteId)}?attachment=${encodeURIComponent(String(attachmentCount))}`;
+
+        const patchResponse = await fetch(patchUrl, {
+            method: "PATCH",
+            headers: {
+                userId,
+                Accept: "application/json"
+            }
+        });
+
+        if (!patchResponse.ok) {
+            const errText = await patchResponse.text().catch(() => "");
+            throw new Error(
+                errText || `Failed to update attachment count on note (HTTP ${patchResponse.status})`
+            );
+        }
+    };
+
+    const handleAttachmentDeleteReq = async (
+        refId: string,
+        objectKey: string | undefined
+    ) => {
+        if (!objectKey) {
+            setAttachmentError("S3 Object Key missing. Cannot delete attachment.");
             return;
         }
 
-        fetch(`${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(id || "")}`, {
-            method: "Delete",
-            headers: {
-                "Content-Type": "application/json",
-                userId: localStorage.getItem("userId") || DEFAULT_USER_ID
+        if (!window.confirm("Are you sure you want to delete this attachment?")) {
+            return;
+        }
+
+        try {
+            setDeletingId(objectKey);
+            setAttachmentError("");
+
+            const userId = localStorage.getItem("userId") || DEFAULT_USER_ID;
+
+            // 1. Delete actual S3 object through backend
+            const res = await fetch(
+                `${DMS_API_BASE_URL}/api/v1/${encodeURIComponent(refId)}/file/dms`,
+                {
+                    method: "DELETE",
+                    headers: {
+                        "Content-Type": "application/json",
+                        userId
+                    },
+                    body: JSON.stringify({
+                        objectKey: objectKey
+                    })
+                }
+            );
+
+            if (!res.ok) {
+                const errText = await res.text().catch(() => "");
+                throw new Error(errText || `Delete failed (HTTP ${res.status})`);
             }
-        });
-        setTimeout(() => {
-            navigate("/get-all-short-notes");
-        }, 3000);
+
+            // 2. Remove deleted attachment from UI
+            const remaining = (shortNote?.downloadUrl || []).filter(
+                attachment => attachment.key !== objectKey
+            );
+
+            attachmentCountRef.current = remaining.length;
+
+            setShortNote(prev =>
+                prev
+                    ? {
+                        ...prev,
+                        downloadUrl: remaining,
+                        numberOfAttachments: remaining.length
+                    }
+                    : null
+            );
+
+            // 3. Update ShortNote attachment count
+            await updateShortNoteAttachmentCount(
+                refId,
+                userId,
+                remaining.length
+            );
+
+            setUploadMessage("Attachment deleted successfully.");
+
+        } catch (err: any) {
+            console.error("Attachment delete error:", err);
+            setAttachmentError(
+                err.message || "Failed to delete attachment."
+            );
+        } finally {
+            setDeletingId(null);
+        }
     };
 
     // ==========================================
@@ -211,15 +332,14 @@ function ShortNoteView() {
                 });
             } catch (err: any) {
                 // Ignore errors caused by component unmounting
-                if (err.name === 'AbortError') return;
+                if (err.name === "AbortError") return;
 
                 // "TypeError: Failed to fetch" lands here
-                if (err.message === 'Failed to fetch') {
-                    setError('Unable to connect to the server. Please check your internet connection.');
+                if (err.message === "Failed to fetch") {
+                    setError("Unable to connect to the server. Please check your internet connection.");
                 } else {
                     setError(err.message);
                 }
-
             } finally {
                 if (!controller.signal.aborted) {
                     setLoading(false);
@@ -306,20 +426,26 @@ function ShortNoteView() {
                             return null;
                         }
 
-                        let fileName =
-                            typeof file === "object" && file !== null
-                                ? file.fileName ||
-                                file.originalFileName ||
-                                file.name
-                                : null;
+                        const rawName: string =
+                            (typeof file === "object" && file !== null
+                                ? file.fileName || file.originalFileName || file.name
+                                : null) || thisGetFileName(downloadUrl, index);
 
-                        if (!fileName) {
-                            fileName = thisGetFileName(downloadUrl, index);
-                        }
+                        // "777904374274300.jpeg" -> "777904374274300"
+                        // Agar backend ko extension ke saath id chahiye to derivedId ki jagah rawName use karo
+                        const derivedId = rawName.replace(/\.[^/.]+$/, "");
 
                         return {
-                            fileName,
+                            id:
+                                typeof file === "object" && file !== null
+                                    ? file.id ?? file.documentId ?? file.fileId ?? derivedId
+                                    : derivedId,
+                            fileName: rawName,
                             downloadUrl,
+                            key:
+                                typeof file === "object" && file !== null
+                                    ? file.key || file.objectKey || extractObjectKeyFromUrl(downloadUrl)
+                                    : extractObjectKeyFromUrl(downloadUrl),
                             contentType:
                                 typeof file === "object" && file !== null
                                     ? file.contentType || file.mimeType || ""
@@ -367,7 +493,7 @@ function ShortNoteView() {
         setUploadError("");
         setUploadMessage("");
 
-        const existingCount = shortNote?.downloadUrl.length || 0;
+        const existingCount = Math.max(0, Number(shortNote?.numberOfAttachments ?? shortNote?.downloadUrl.length) || 0);
         const remainingSlots = MAX_ATTACHMENTS - existingCount - selectedFiles.length;
 
         if (remainingSlots <= 0) {
@@ -395,7 +521,7 @@ function ShortNoteView() {
             return;
         }
 
-        const existingCount = shortNote?.downloadUrl.length || 0;
+        const existingCount = Math.max(0, Number(shortNote?.numberOfAttachments ?? shortNote?.downloadUrl.length) || 0);
         const currentPendingCount = selectedFiles.length;
         const totalAfterAdd = existingCount + currentPendingCount + pickedFiles.length;
 
@@ -505,65 +631,6 @@ function ShortNoteView() {
         }
     };
 
-    const saveDocumentMetadata = async (
-        referenceId: string,
-        userId: string,
-        files: File[],
-        presignedItems: PresignedUploadItem[]
-    ) => {
-        const saveUrl = `${DMS_API_BASE_URL}/api/v1/${encodeURIComponent(referenceId)}/file/dms`;
-
-        const payload = files.map((file, idx) => ({
-            fileName: file.name,
-            contentType: file.type || "application/octet-stream",
-            size: file.size,
-            objectKey: presignedItems[idx]?.objectKey
-        }));
-
-        const saveResponse = await fetch(saveUrl, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                userId
-            },
-            body: JSON.stringify(payload)
-        });
-
-        if (!saveResponse.ok) {
-            const errText = await saveResponse.text().catch(() => "");
-            throw new Error(
-                errText || `Failed to save file metadata (HTTP ${saveResponse.status})`
-            );
-        }
-    };
-
-    const updateShortNoteAttachmentCount = async (
-        noteId: string,
-        userId: string,
-        attachmentCount: number
-    ) => {
-        if (!API_BASE_URL) {
-            throw new Error("Note API URL is not configured.");
-        }
-
-        const patchUrl = `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(noteId)}?attachment=${encodeURIComponent(String(attachmentCount))}`;
-
-        const patchResponse = await fetch(patchUrl, {
-            method: "PATCH",
-            headers: {
-                userId,
-                Accept: "application/json"
-            }
-        });
-
-        if (!patchResponse.ok) {
-            const errText = await patchResponse.text().catch(() => "");
-            throw new Error(
-                errText || `Failed to update attachment count on note (HTTP ${patchResponse.status})`
-            );
-        }
-    };
-
     const handleUploadAttachments = async () => {
         if (!shortNote?.id) return;
 
@@ -577,7 +644,7 @@ function ShortNoteView() {
             return;
         }
 
-        const existingCount = shortNote.downloadUrl.length || 0;
+        const existingCount = Math.max(0, Number(shortNote.numberOfAttachments ?? shortNote.downloadUrl.length) || 0);
         if (existingCount + selectedFiles.length > MAX_ATTACHMENTS) {
             setUploadError(`Maximum ${MAX_ATTACHMENTS} files are allowed per note.`);
             return;
@@ -590,7 +657,7 @@ function ShortNoteView() {
 
             const userId = localStorage.getItem("userId") || DEFAULT_USER_ID;
 
-            // 1. GET presigned URLs from FileController (/presigned)
+            // 1. GET presigned URLs
             const presignedItems = await fetchPresignedUrls(shortNote.id, userId, selectedFiles);
 
             // 2. Upload files directly to S3 in parallel
@@ -600,10 +667,18 @@ function ShortNoteView() {
                 )
             );
 
-            // 3. Save file metadata via POST /api/v1/{referenceId}/file/dms
-            await saveDocumentMetadata(shortNote.id, userId, selectedFiles, presignedItems);
+            // 3. Extract complete S3 object keys from the presigned URLs.
+            const uploadedObjectKeys = presignedItems.map((item) =>
+                extractObjectKeyFromUrl(item.uploadUrl)
+            );
 
-            // 4. Update attachment count on Short Note via PATCH /api/v1/short-note/{shortNoteId}?attachement=...
+            if (uploadedObjectKeys.some((key) => !key)) {
+                throw new Error("Unable to extract S3 object key from upload URL.");
+            }
+
+            console.log("Uploaded S3 object keys:", uploadedObjectKeys);
+
+            // 4. Update attachment count on Short Note
             const uploadedCount = selectedFiles.length;
             const newAttachmentCount = existingCount + uploadedCount;
             await updateShortNoteAttachmentCount(shortNote.id, userId, newAttachmentCount);
@@ -755,7 +830,7 @@ function ShortNoteView() {
             <main className="short-note-view-container">
                 <div className="short-note-state">
                     <span className="short-note-spinner" />
-                    <h3>Loading short note...</h3>
+                    <h3>Loading ...</h3>
                 </div>
             </main>
         );
@@ -832,7 +907,7 @@ function ShortNoteView() {
         .split(/\r?\n/)
         .filter((line: string) => line.trim() !== "");
 
-    const existingAttachmentCount = shortNote.downloadUrl.length || 0;
+    const existingAttachmentCount = Math.max(0, Number(shortNote.numberOfAttachments ?? shortNote.downloadUrl.length) || 0);
     const totalUsedSlots = existingAttachmentCount + selectedFiles.length;
     const isLimitReached = totalUsedSlots >= MAX_ATTACHMENTS;
 
@@ -1037,6 +1112,17 @@ function ShortNoteView() {
                             </h3>
 
                             <div className="short-note-attachment-upload-controls">
+                                <button
+                                    type="button"
+                                    className="btn btn-sm btn-primary"
+                                    onClick={() => setAttachmentRefreshKey((prev) => prev + 1)}
+                                    disabled={attachmentLoading || uploadingFiles || existingAttachmentCount === 0}
+                                    title={existingAttachmentCount === 0 ? "No attachments to refresh" : "Refresh attachments"}
+                                    aria-label="Refresh attachments"
+                                >
+                                    {attachmentLoading ? "Refreshing..." : "↻ Refresh"}
+                                </button>
+
                                 <input
                                     ref={fileInputRef}
                                     type="file"
@@ -1098,7 +1184,7 @@ function ShortNoteView() {
                                                 disabled={uploadingFiles}
                                                 aria-label={`Remove ${file.name}`}
                                             >
-                                                ×
+                                                ✕
                                             </button>
                                         </span>
                                     ))}
@@ -1180,6 +1266,17 @@ function ShortNoteView() {
                                                 <span className="short-note-attachment-name" title={fileName}>
                                                     {fileName}
                                                 </span>
+                                                <button
+                                                    type="button"
+                                                    className="sn-delete-button"
+                                                    disabled={!attachment.key || deletingId === attachment.key}
+                                                    onClick={() =>
+                                                        handleAttachmentDeleteReq(shortNote.id, attachment.key)
+                                                    }
+                                                    aria-label={`Delete ${fileName}`}
+                                                >
+                                                    {deletingId === attachment.key ? "Deleting..." : "Delete"}
+                                                </button>
                                             </div>
                                         </div>
                                     );
@@ -1194,7 +1291,7 @@ function ShortNoteView() {
                         {attachmentError && (
                             <div className="short-note-error-card p-3 border rounded bg-light text-center mt-3">
                                 <div className="text-danger fw-semibold mb-1">
-                                    ⚠️ DMS Gateway Timeout (502)
+                                    ⚠️ Attachment Error
                                 </div>
                                 <p className="text-muted small mb-2">
                                     {attachmentError}

@@ -1,21 +1,16 @@
 package com.daily_note_dms.documents.attachement.service;
 
-import com.daily_note_dms.documents.dao.DocumentDao;
+import com.daily_note_dms.documents.attachement.dto.FileDeleteRequest;
 import com.daily_note_dms.documents.dto.ApiResponse;
 import com.daily_note_dms.documents.dto.CreatePresignedUrlRequest;
 import com.daily_note_dms.documents.dto.DmsFileResponse;
-import com.daily_note_dms.documents.dto.DocumentDto;
-import com.daily_note_dms.documents.entity.DocumentEntity;
-import com.daily_note_dms.documents.service.DmsFileService;
-import com.daily_note_dms.documents.service.S3Service;
+import com.daily_note_dms.documents.service.S3ServiceImpl;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.ApplicationContext;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 import java.util.stream.Collectors;
 
 import static com.daily_note_dms.documents.utillity.DMSConstant.SUCCESS;
@@ -23,14 +18,11 @@ import static com.daily_note_dms.documents.utillity.DMSConstant.SUCCESS;
 @Service
 public class FileService {
 
-    private final ApplicationContext applicationContext;
-    private final S3FileService s3FileService;
+    private final S3ServiceImpl s3FileService;
     private final Logger logger = LoggerFactory.getLogger(this.getClass());
 
-    public FileService(S3FileService s3FileService, ApplicationContext applicationContext) {
-
+    public FileService(S3ServiceImpl s3FileService) {
         this.s3FileService = s3FileService;
-        this.applicationContext = applicationContext;
     }
 
     /*    @Bulkhead(
@@ -38,29 +30,11 @@ public class FileService {
                 type = Bulkhead.Type.SEMAPHORE,
                 fallbackMethod = "createDocumentUploadPresignedURLFallback"
         )*/
-    public ApiResponse saveFile(String noteId,
-                                List<DocumentDto> documentDtos) {
-        logger.info(" Save Documents are {}", documentDtos);
 
-        DocumentDao documentDao = applicationContext.getBean(DocumentDao.class);
-        List<DocumentEntity> list = documentDtos.stream().map(e -> {
-            DocumentEntity fileEntity = new DocumentEntity();
-            fileEntity.setReferenceId(noteId);
-            fileEntity.setFileName(e.getFileName());
-            fileEntity.setFileSize(e.getFileSize());
-            fileEntity.setContentType(e.getContentType());
-            fileEntity.setCreatedAt(LocalDate.now());
-            fileEntity.setUserId(e.getUserId());
-            fileEntity.setId(String.valueOf(System.nanoTime() + 1));
-            return fileEntity;
-        }).collect(Collectors.toList());
-        documentDao.saveDocument(list);
-        return new ApiResponse()
-                .message("Successfully saved")
-                .status(Boolean.TRUE);
-    }
-
-    public ApiResponse getPresignedURL(String referenceId, String contentType, List<String> fileName) {
+    public ApiResponse getPresignedURL(String referenceId,
+                                       String contentType,
+                                       List<String> fileName,
+                                       String userId) {
         if (fileName.size() > 3)
             throw new IllegalArgumentException("Maximum 3 files are allowed.");
 
@@ -72,9 +46,12 @@ public class FileService {
 
         List<String> presignedURL = fileName
                 .stream()
-                .map(e -> s3FileService
-                        .createPresignedURL(new CreatePresignedUrlRequest(e,
-                                contentType, null, referenceId)))
+                .map(e -> {
+                    String uuid = UUID.randomUUID().toString();
+                    return s3FileService
+                            .createPresignedURL(new CreatePresignedUrlRequest(e,
+                                    contentType, null, referenceId, userId), uuid);
+                })
                 .collect(Collectors.toList());
 
         return new ApiResponse()
@@ -83,13 +60,22 @@ public class FileService {
                 .message(SUCCESS);
     }
 
-    public ApiResponse getAllDocumentByNoteId(String referenceId) {
-        List<DmsFileResponse> response = s3FileService.getAllFiles(referenceId);
+    public ApiResponse getAllDocumentByReferenceId(String referenceId, String userId) {
+        List<DmsFileResponse> response = s3FileService.getAllDocumentByReferenceId(referenceId, userId);
         return new ApiResponse(
                 "Documents fetched successfully",
                 true,
                 response,
                 new ArrayList<>()
         );
+    }
+
+    @Async
+    public void handleDeleteAttachmentById(String referenceId,
+                                           FileDeleteRequest fileDeleteRequest) {
+        logger.info("Delete File by reference id {} and file Object Key {}",
+                referenceId, fileDeleteRequest.getObjectKey());
+        s3FileService.deleteFileFromS3(referenceId,
+                fileDeleteRequest.getObjectKey());
     }
 }

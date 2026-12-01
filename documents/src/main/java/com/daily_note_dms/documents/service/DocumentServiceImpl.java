@@ -74,7 +74,7 @@ public class DocumentServiceImpl implements DocumentService {
                 .stream()
                 .map(e -> s3Service
                         .createPresignedURL(new CreatePresignedUrlRequest(e,
-                                null, null, referenceId)))
+                                null, null, referenceId, null)))
                 .collect(Collectors.toList());
 
         return new ApiResponse()

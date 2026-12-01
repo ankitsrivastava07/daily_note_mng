@@ -34,7 +34,11 @@ public class ShortNoteDaoImpl implements ShortNoteDao {
     @Override
     public ShortNoteEntity findByHashToken(String userId, String uniqueToken) {
         DynamoDbIndex<ShortNoteEntity> index = table.index("UserUniqueTokenIndex");
-        QueryConditional condition = QueryConditional.keyEqualTo(Key.builder().partitionValue(userId).sortValue(uniqueToken).build());
+        QueryConditional condition = QueryConditional
+                .keyEqualTo(Key.builder()
+                        .partitionValue(userId)
+                        .sortValue(uniqueToken)
+                        .build());
         return index.query(r -> r.queryConditional(condition)).stream().flatMap(page ->
                         page.items().stream())
                 .findFirst()
@@ -43,7 +47,8 @@ public class ShortNoteDaoImpl implements ShortNoteDao {
 
     @Override
     public ShortNoteEntity getShortNoteById(String userId, String shortNoteId) {
-        return table.getItem(Key.builder().partitionValue(userId).sortValue(shortNoteId).build());
+        return table.getItem(Key.builder()
+                .partitionValue(userId).sortValue(shortNoteId).build());
     }
 
     // UPDATE SHORT NOTE

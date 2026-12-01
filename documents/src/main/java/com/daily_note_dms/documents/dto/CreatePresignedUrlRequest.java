@@ -5,7 +5,7 @@ public record CreatePresignedUrlRequest(
         String fileName,
         String contentType,
         Long size,
-        String referenceId
-
+        String referenceId,
+        String userId
 ) {
 }

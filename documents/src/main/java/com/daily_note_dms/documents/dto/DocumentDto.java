@@ -10,6 +10,16 @@ public class DocumentDto {
     private Long fileSize;
     private String userId;
 
+    public String getFileId() {
+        return fileId;
+    }
+
+    public void setFileId(String id) {
+        this.fileId = id;
+    }
+
+    private String fileId;
+
     public String getFileName() {
         return fileName;
     }
