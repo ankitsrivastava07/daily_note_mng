@@ -11,12 +11,14 @@ import com.daily_notes.notes.mapper.CustomMapper;
 import com.daily_notes.notes.records.ApiResponse;
 import com.daily_notes.notes.utility.constant.ApiResponseConstant;
 import com.daily_notes.notes.utility.constant.TokenUtil;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.configurationprocessor.json.JSONObject;
 import org.springframework.http.*;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
-import org.springframework.web.util.UriComponentsBuilder;
 import software.amazon.awssdk.enhanced.dynamodb.model.Page;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 
@@ -28,14 +30,19 @@ public class ShortNoteServiceImpl implements ShortNoteService {
 
     private final ShortNoteDao shortNoteDao;
     private final Logger logger = LoggerFactory.getLogger(ShortNoteServiceImpl.class);
+    private final KafkaTemplate<String, String> kafkaTemplate;
+    @Value("${kafka.short-note-delete-event-topic-name}")
+    private String shortNoteDeleteEventTopicName;
 
-    public ShortNoteServiceImpl(ShortNoteDao shortNoteDao) {
+    public ShortNoteServiceImpl(ShortNoteDao shortNoteDao,
+                                KafkaTemplate<String, String> kafkaTemplate) {
         this.shortNoteDao = shortNoteDao;
+        this.kafkaTemplate = kafkaTemplate;
     }
 
     @Override
     public ApiResponse createShortNote(
-            CreateShortNoteDto createShortNoteDto) throws Exception {
+            CreateShortNoteDto createShortNoteDto) {
         logger.info("Creating short note for userId: {}",
                 createShortNoteDto.userId());
 
@@ -79,7 +86,6 @@ public class ShortNoteServiceImpl implements ShortNoteService {
         }
 
         entity.setUniqueToken(token);
-        // Log exact information needed for future recovery
         logger.info(
                 "SHORT_NOTE_CREATED userId={} noteId={} createdAt={}",
                 entity.getUserId(),
@@ -146,34 +152,7 @@ public class ShortNoteServiceImpl implements ShortNoteService {
         shortNoteDto.setContent(shortNote.getContent());
         shortNoteDto.setTitle(shortNote.getTitle());
         shortNoteDto.setCreatedAt(shortNote.getCreatedAt());
-        if (shortNote.getAttachement() == null) {
-            final RestTemplate restTemplate = new RestTemplate();
-            var externalUrl = UriComponentsBuilder
-                    .fromUriString("https://zgtu2eqrhio3lmkx3jssssvfbq0mgsip." +
-                            "lambda-url.ap-south-1.on.aws/api/v1/{id}/dms")
-                    .buildAndExpand(shortNoteId)
-                    .toUriString();
 
-            // 1. Set Accept header to request JSON from the external API
-            HttpHeaders headers = new HttpHeaders();
-            headers.setAccept(Collections.singletonList(MediaType.APPLICATION_JSON));
-            HttpEntity<Void> entity = new HttpEntity<>(headers);
-
-            // 2. Call the external GET API and parse response as JsonNode
-            Map<String, Object> response = restTemplate.exchange(
-                    externalUrl,
-                    HttpMethod.GET,
-                    entity,
-                    Map.class
-            ).getBody();
-
-            List<?> data = (List<?>) response.get("data");
-            if (data.isEmpty()) {
-                shortNoteDao.updateShortNoteField(shortNote.getId(), shortNote.getUserId(), 0);
-            } else if (!data.isEmpty() && shortNote.getAttachement() == null) {
-                shortNoteDao.updateShortNoteField(shortNote.getId(), shortNote.getUserId(), data.size());
-            }
-        }
         shortNoteDto.setNumberOfAttachments(shortNote.getAttachement());
         return new ApiResponse()
                 .success(Boolean.TRUE)
@@ -193,6 +172,11 @@ public class ShortNoteServiceImpl implements ShortNoteService {
     public ApiResponse deleteShortNoteById(String userId, String noteId) {
         logger.info("Deleting short note with noteId: {}, userId: {}", noteId, userId);
         shortNoteDao.deleteShortNoteById(userId, noteId);
+        Map<String, String> payload = new HashMap<>();
+        payload.put("refId", noteId);
+        payload.put("userId", userId);
+        String json = new JSONObject(payload).toString();
+        kafkaTemplate.send(shortNoteDeleteEventTopicName, json);
         return new ApiResponse()
                 .success(Boolean.TRUE)
                 .message("Short note deleted successfully");

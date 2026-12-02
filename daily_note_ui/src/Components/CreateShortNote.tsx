@@ -59,42 +59,6 @@ export const CreateShortNote: React.FC = () => {
     setSuccessMsg('Video recording attach succsesfully.');
   };
 
-  const saveDocumentMetadata = async (
-    file: File,
-    refId: string,
-    dmsId: number | string | undefined,
-    uploadUrl: string
-  ) => {
-    const cleanUrl = uploadUrl.split('?')[0];
-    const objectKey = cleanUrl.includes('.amazonaws.com/')
-      ? decodeURIComponent(cleanUrl.split('.amazonaws.com/')[1])
-      : undefined;
-
-    const saveUrl = `${dmsApiBaseUrl}/api/v1/${encodeURIComponent(refId)}/file/dms`;
-
-    const metadataItem = {
-      id: dmsId,
-      fileName: file.name,
-      contentType: file.type || 'application/octet-stream',
-      size: file.size,
-      objectKey,
-    };
-
-    const saveRes = await fetch(saveUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        userId,
-      },
-      body: JSON.stringify([metadataItem]),
-    });
-
-    if (!saveRes.ok) {
-      const errText = await saveRes.text().catch(() => '');
-      throw new Error(`DMS metadata save failed: ${saveRes.status} ${errText}`);
-    }
-  };
-
   const uploadSingleAttachmentToDms = async (file: File, refId: string) => {
     const contentType = file.type || 'application/octet-stream';
 
@@ -119,7 +83,7 @@ export const CreateShortNote: React.FC = () => {
     console.log('Presign response:', payload);
 
     const firstItem = payload?.data?.[0];
-    const uploadUrl: string | undefined = firstItem?.url;
+    const uploadUrl: string | undefined = firstItem;
     const dmsId: number | string | undefined = firstItem?.id ?? firstItem?.fileId;
 
     if (!uploadUrl) {
@@ -139,9 +103,6 @@ export const CreateShortNote: React.FC = () => {
       const s3Err = await s3Res.text().catch(() => '');
       throw new Error(`S3 PUT failed: ${s3Res.status} ${s3Err}`);
     }
-
-    // 3. Save document metadata in DMS with id
-    await saveDocumentMetadata(file, refId, dmsId, uploadUrl);
 
     return { uploadUrl, dmsId };
   };
@@ -270,8 +231,6 @@ export const CreateShortNote: React.FC = () => {
       categoryType,
       content: content.trim(),
       videoKey: attachedVideoKey,
-      attachedFileName: selectedFiles.map((f) => f.name).join(', ') || null,
-      attachedFileNames: selectedFiles.map((f) => f.name),
       referenceId: refId,
       userId,
       attachement: selectedFiles.length,

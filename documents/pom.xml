@@ -43,6 +43,11 @@
 
     <dependencies>
 
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
+        </dependency>
+
         <!-- =====================================================
              Spring Web
              ===================================================== -->
@@ -105,12 +110,12 @@
         </dependency>
         -->
 
-    <!--    &lt;!&ndash; AWS SDK v2 S3 Dependency &ndash;&gt;
-        <dependency>
-            <groupId>software.amazon.awssdk</groupId>
-            <artifactId>s3</artifactId>
-            <version>2.20.26</version> &lt;!&ndash; Ya jo version tera baaki AWS SDK use kar raha hai &ndash;&gt;
-        </dependency>-->
+        <!--    &lt;!&ndash; AWS SDK v2 S3 Dependency &ndash;&gt;
+            <dependency>
+                <groupId>software.amazon.awssdk</groupId>
+                <artifactId>s3</artifactId>
+                <version>2.20.26</version> &lt;!&ndash; Ya jo version tera baaki AWS SDK use kar raha hai &ndash;&gt;
+            </dependency>-->
         <!-- =====================================================
              Testing
              Currently disabled - preserved

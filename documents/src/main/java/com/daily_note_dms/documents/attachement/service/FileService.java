@@ -4,7 +4,7 @@ import com.daily_note_dms.documents.attachement.dto.FileDeleteRequest;
 import com.daily_note_dms.documents.dto.ApiResponse;
 import com.daily_note_dms.documents.dto.CreatePresignedUrlRequest;
 import com.daily_note_dms.documents.dto.DmsFileResponse;
-import com.daily_note_dms.documents.service.S3ServiceImpl;
+import com.daily_note_dms.documents.service.S3Service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Async;
@@ -18,11 +18,11 @@ import static com.daily_note_dms.documents.utillity.DMSConstant.SUCCESS;
 @Service
 public class FileService {
 
-    private final S3ServiceImpl s3FileService;
+    private final S3Service s3Service;
     private final Logger logger = LoggerFactory.getLogger(this.getClass());
 
-    public FileService(S3ServiceImpl s3FileService) {
-        this.s3FileService = s3FileService;
+    public FileService(S3Service s3Service) {
+        this.s3Service = s3Service;
     }
 
     /*    @Bulkhead(
@@ -46,12 +46,9 @@ public class FileService {
 
         List<String> presignedURL = fileName
                 .stream()
-                .map(e -> {
-                    String uuid = UUID.randomUUID().toString();
-                    return s3FileService
-                            .createPresignedURL(new CreatePresignedUrlRequest(e,
-                                    contentType, null, referenceId, userId), uuid);
-                })
+                .map(e -> s3Service
+                        .createPresignedURL(new CreatePresignedUrlRequest(e,
+                                contentType, null, referenceId, userId)))
                 .collect(Collectors.toList());
 
         return new ApiResponse()
@@ -61,7 +58,7 @@ public class FileService {
     }
 
     public ApiResponse getAllDocumentByReferenceId(String referenceId, String userId) {
-        List<DmsFileResponse> response = s3FileService.getAllDocumentByReferenceId(referenceId, userId);
+        List<DmsFileResponse> response = s3Service.getAllDocumentByReferenceId(referenceId, userId);
         return new ApiResponse(
                 "Documents fetched successfully",
                 true,
@@ -75,7 +72,7 @@ public class FileService {
                                            FileDeleteRequest fileDeleteRequest) {
         logger.info("Delete File by reference id {} and file Object Key {}",
                 referenceId, fileDeleteRequest.getObjectKey());
-        s3FileService.deleteFileFromS3(referenceId,
+        s3Service.deleteFileFromS3(referenceId,
                 fileDeleteRequest.getObjectKey());
     }
 }

@@ -1,34 +1,40 @@
 resilience4j:
-  # Strategy 1: Semaphore Bulkhead
   bulkhead:
     instances:
       paymentServiceSemaphore:
-        maxConcurrentCalls: 10          # Maximum simultaneous calls allowed
-        maxWaitDuration: 200ms          # Time a thread will wait for a slot before failing
+        maxConcurrentCalls: 10
+        maxWaitDuration: 200ms
 
-  # Strategy 2: Thread Pool Bulkhead
-  threadpoolbulkhead:
+  thread-pool-bulkhead:
     instances:
       paymentServiceThreadPool:
-        maxThreadPoolSize: 8            # Maximum threads in the pool
-        coreThreadPoolSize: 4           # Keep-alive base threads
-        queueCapacity: 20               # Tasks waiting in line before rejection
-        keepAliveDuration: 1000ms       # Thread idle lifetime
+        maxThreadPoolSize: 8
+        coreThreadPoolSize: 4
+        queueCapacity: 20
+        keepAliveDuration: 1000ms
+
 spring:
   kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+    bootstrap-servers: kafka-3d531255-ankitsrivastava7835-0580.b.aivencloud.com:12133
 
     properties:
       security.protocol: SASL_SSL
       sasl.mechanism: SCRAM-SHA-256
-      sasl.jaas.config: |
+      sasl.jaas.config: >-
         org.apache.kafka.common.security.scram.ScramLoginModule required
         username="${KAFKA_USERNAME}"
         password="${KAFKA_PASSWORD}";
-
-      ssl.truststore.location: ${KAFKA_CA_PATH:classpath:kafka-ca.pem}
-      ssl.truststore.type: PEM
+      # Agar Aiven client cert auth chahiye toh neeche ke 4 lines uncomment karo:
+      # ssl.keystore.location: classpath:service.keystore.p12
+      # ssl.keystore.password: ${KAFKA_KEYSTORE_PASSWORD}
+      # ssl.keystore.type: PKCS12
+      # ssl.key.password: ${KAFKA_KEY_PASSWORD}
 
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    consumer:
+      group-id: health-check-group
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer

@@ -6,7 +6,8 @@ import org.springframework.stereotype.Component;
 @Component
 public class KafkaProducerS3AttachmentEvent {
 
-    @KafkaListener(topics = "", groupId = "")
-    public void deleteAttachementById(String noteId) {
+    @KafkaListener(topics = "short-note-delete-event", groupId = "delete-short-note-group")
+    public void deleteAssociatedAttachment(String message) {
+        System.out.println("Received noteId for deletion: " + message);
     }
 }

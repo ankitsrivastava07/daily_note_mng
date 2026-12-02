@@ -1,13 +1,10 @@
 package com.daily_note_dms.documents.service;
 
-import com.daily_note_dms.documents.dto.ApiResponse;
 import com.daily_note_dms.documents.dto.CreatePresignedUrlRequest;
 import com.daily_note_dms.documents.dto.DmsFileResponse;
-import com.daily_note_dms.documents.utillity.DMSConstant;
 //import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -28,6 +25,8 @@ public class S3ServiceImpl implements S3Service {
 
     @Value("${aws.s3.bucket-name}")
     private String bucketName;
+    @Value("${aws.s3.document-folder}")
+    private String document;
 
     private final S3Presigner s3Presigner;
     private final S3Client s3Client;
@@ -44,35 +43,11 @@ public class S3ServiceImpl implements S3Service {
             , fallbackMethod = "generateUploadUrlFallbackMethod")*/
     public String createPresignedURL(CreatePresignedUrlRequest createPresignedUrlRequest) {
         //String path = dmsConstant.getS3BucketFolder(createPresignedUrlRequest.contentType());
-        String objectKey = createPresignedUrlRequest.referenceId() + "/" + System.currentTimeMillis() + "_" + createPresignedUrlRequest.fileName();
-
-        // 2. Lock ContentType into the AWS S3 signature
-        PutObjectRequest objectRequest = PutObjectRequest.builder()
-                .bucket(bucketName)
-                .key(objectKey)
-                .contentType(createPresignedUrlRequest.contentType())
-                .build();
-
-        PutObjectPresignRequest presignRequest = PutObjectPresignRequest.builder()
-                .signatureDuration(Duration.ofMinutes(5))
-                .putObjectRequest(objectRequest)
-                .build();
-
-        PresignedPutObjectRequest presignedRequest = s3Presigner.presignPutObject(presignRequest);
-
-        return presignedRequest.url().toString();
-    }
-
-    public String createPresignedURL(CreatePresignedUrlRequest
-                                             createPresignedUrlRequest,
-                                     String uuid) {
-        String contentType = createPresignedUrlRequest.contentType();
-        String objectKey = createPresignedUrlRequest.userId() +
-                "/" + createPresignedUrlRequest.referenceId() + "/"
-                + uuid + "." +
-                contentType
-                        .substring(contentType.lastIndexOf("/") + 1);
-
+        String objectKey = document + createPresignedUrlRequest.userId() + "/"
+                + createPresignedUrlRequest
+                .referenceId() +
+                "/" + System.currentTimeMillis() + "_" +
+                createPresignedUrlRequest.fileName();
         // 2. Lock ContentType into the AWS S3 signature
         PutObjectRequest objectRequest = PutObjectRequest.builder()
                 .bucket(bucketName)
@@ -95,8 +70,9 @@ public class S3ServiceImpl implements S3Service {
                 .status(Boolean.FALSE);
     }*/
 
+    @Override
     public List<DmsFileResponse> getAllDocumentByReferenceId(String referenceId, String userId) {
-        String folderPrefix = userId + "/" + referenceId;
+        String folderPrefix = document + userId + "/" + referenceId;
         ListObjectsV2Response response = s3Client.listObjectsV2(
                 ListObjectsV2Request.builder()
                         .bucket(bucketName)
