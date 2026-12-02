@@ -80,9 +80,7 @@ public class KafkaConfig {
         return certificate;
     }
 
-
     @Bean
-    @Primary
     public ProducerFactory<String, String> producerFactory()
             throws IOException {
 
@@ -124,28 +122,21 @@ public class KafkaConfig {
                 trustStoreType
         );
 
-        config.put(
-                SslConfigs.SSL_TRUSTSTORE_CERTIFICATES_CONFIG,
-                resolveCertificateContent()
-        );
-
         config.put("enable.metrics.push", false);
-        config.put(
-                "ssl.truststore.type",
-                "PEM"
-        );
-
         config.put(
                 "ssl.truststore.certificates",
                 resolveCertificateContent()
         );
 
+        config.put("max.block.ms", 5000);
+        config.put("request.timeout.ms", 5000);
+        config.put("socket.connection.setup.timeout.ms", 5000);
+        config.put("socket.connection.setup.timeout.max.ms", 10000);
+
         return new DefaultKafkaProducerFactory<>(config);
     }
 
-
     @Bean
-    @Primary
     public KafkaTemplate<String, String> kafkaTemplate(
             ProducerFactory<String, String> producerFactory) {
 
