@@ -25,6 +25,7 @@ public class ShortNoteEventListener {
 
     @KafkaListener(topics = "short-note-delete-event", groupId = "short-note-group")
     public void consumeShortNoteDeleteEvent(String event) {
+        logger.info("Received short note delete event: {}", event);
         Map<String, Object> payload;
         try {
             payload = mapper.readValue(event, new TypeReference<Map<String, Object>>() {});
