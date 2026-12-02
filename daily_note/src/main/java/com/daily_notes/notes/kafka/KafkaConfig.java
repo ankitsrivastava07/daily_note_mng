@@ -130,6 +130,15 @@ public class KafkaConfig {
         );
 
         config.put("enable.metrics.push", false);
+        config.put(
+                "ssl.truststore.type",
+                "PEM"
+        );
+
+        config.put(
+                "ssl.truststore.certificates",
+                resolveCertificateContent()
+        );
 
         return new DefaultKafkaProducerFactory<>(config);
     }
