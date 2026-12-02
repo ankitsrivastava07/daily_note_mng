@@ -1,3 +1,4 @@
+
 import React, { useState, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import VideoRecorderComponent from './VideoRecorderComponent';
@@ -23,15 +24,15 @@ const CATEGORY_TYPES = [
 ];
 
 interface CreateShortNoteProps {
-  /** Optional custom view route builder, e.g. (id) => `/short-notes/${id}` */
-  getViewRoute?: (noteId?: string | number) => string;
-  /** Delay in ms before navigating so user can see the success message */
   redirectDelayMs?: number;
 }
 
 const isAllowedFile = (file: File): boolean => {
   const lowerName = file.name.toLowerCase();
-  const hasAllowedExt = ALLOWED_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+  const hasAllowedExt = ALLOWED_EXTENSIONS.some((ext) =>
+    lowerName.endsWith(ext)
+  );
+
   const mime = (file.type || '').toLowerCase();
   const hasAllowedMime = !mime || ALLOWED_MIME_TYPES.has(mime);
 
@@ -39,7 +40,6 @@ const isAllowedFile = (file: File): boolean => {
 };
 
 export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
-  getViewRoute = (noteId) => (noteId ? `/notes/${noteId}` : '/notes'),
   redirectDelayMs = 700,
 }) => {
   const navigate = useNavigate();
@@ -58,10 +58,14 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const submittingRef = useRef(false);
 
-  const dmsApiBaseUrl = import.meta.env.VITE_DMS_API_BASE_URL || 'http://localhost:9095';
+  const dmsApiBaseUrl =
+    import.meta.env.VITE_DMS_API_BASE_URL || 'http://localhost:9095';
+
+  const apiBaseUrl =
+    import.meta.env.VITE_API_BASE_URL || 'http://localhost:9091';
+
   const userId = localStorage.getItem('userId') || 'ankit0397';
 
-  // Stable referenceId per category/session so re-renders don't mutate S3 path mid-flow
   const recorderReferenceId = useMemo(
     () => `${categoryType.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_ref_${Date.now()}`,
     [categoryType]
@@ -72,10 +76,16 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
     setSuccessMsg('Video recording attached successfully.');
   };
 
-  const uploadSingleAttachmentToDms = async (file: File, refId: string) => {
+  // ==========================================
+  // UPLOAD SINGLE ATTACHMENT TO DMS
+  // ==========================================
+
+  const uploadSingleAttachmentToDms = async (
+    file: File,
+    refId: string
+  ) => {
     const contentType = file.type || 'application/octet-stream';
 
-    // 1. Fetch presigned URL and DMS id
     const presignUrl =
       `${dmsApiBaseUrl}/api/v1/${encodeURIComponent(refId)}/file/dms/presigned` +
       `?fileName=${encodeURIComponent(file.name)}` +
@@ -89,21 +99,25 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
     });
 
     if (!presignRes.ok) {
-      throw new Error(`Presigned URL request failed: ${presignRes.status}`);
+      throw new Error(
+        `Presigned URL request failed: ${presignRes.status}`
+      );
     }
 
     const payload = await presignRes.json();
     const firstItem = payload?.data?.[0];
+
     const uploadUrl: string | undefined =
-      typeof firstItem === 'string' ? firstItem : firstItem?.uploadUrl || firstItem?.url;
-    const dmsId: number | string | undefined =
-      typeof firstItem === 'object' ? firstItem?.id ?? firstItem?.fileId : undefined;
+      typeof firstItem === 'string'
+        ? firstItem
+        : firstItem?.uploadUrl || firstItem?.url;
 
     if (!uploadUrl) {
       throw new Error('Presigned upload URL missing in response');
     }
 
-    // 2. Direct upload to S3 via PUT
+    // Upload directly to S3
+
     const s3Res = await fetch(uploadUrl, {
       method: 'PUT',
       headers: {
@@ -114,35 +128,59 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
 
     if (!s3Res.ok) {
       const s3Err = await s3Res.text().catch(() => '');
-      throw new Error(`S3 PUT failed: ${s3Res.status} ${s3Err}`);
+
+      throw new Error(
+        `S3 PUT failed: ${s3Res.status} ${s3Err}`
+      );
     }
 
-    return { uploadUrl, dmsId };
+    return { uploadUrl };
   };
 
-  const uploadAllAttachmentsToDms = async (files: File[], refId: string) => {
+  // ==========================================
+  // UPLOAD ALL ATTACHMENTS
+  // ==========================================
+
+  const uploadAllAttachmentsToDms = async (
+    files: File[],
+    refId: string
+  ) => {
     if (files.length === 0) return;
+
     setUploadingFile(true);
     setError(null);
+
     const uploaded: string[] = [];
 
     try {
       for (const file of files) {
         await uploadSingleAttachmentToDms(file, refId);
+
         uploaded.push(file.name);
         setUploadedDocNames([...uploaded]);
       }
     } catch (err) {
       console.error('Attachment upload error:', err);
-      setError('Kuch attachments upload nahi ho paayi. Please try again.');
+
+      setError(
+        'Kuch attachments upload nahi ho paayi. Please try again.'
+      );
+
       throw err;
     } finally {
       setUploadingFile(false);
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // ==========================================
+  // FILE SELECTION
+  // ==========================================
+
+  const handleFileChange = (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const incoming = Array.from(e.target.files || []);
+
     if (incoming.length === 0) return;
 
     setError(null);
@@ -159,20 +197,34 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
     }
 
     const remainingSlots = MAX_FILES - selectedFiles.length;
-    const allowedToAdd = validFiles.slice(0, Math.max(0, remainingSlots));
+    const allowedToAdd = validFiles.slice(
+      0,
+      Math.max(0, remainingSlots)
+    );
 
     if (allowedToAdd.length > 0) {
-      setSelectedFiles((prev) => [...prev, ...allowedToAdd]);
+      setSelectedFiles((prev) => [
+        ...prev,
+        ...allowedToAdd,
+      ]);
     }
 
     const messages: string[] = [];
+
     if (invalidFiles.length > 0) {
-      messages.push(`Sirf PNG, GIF, JPG aur PDF files allowed hain: ${invalidFiles.join(', ')}`);
+      messages.push(
+        `Sirf PNG, GIF, JPG aur PDF files allowed hain: ${invalidFiles.join(', ')}`
+      );
     }
+
     if (remainingSlots <= 0) {
-      messages.push(`Maximum ${MAX_FILES} files hi attach kar sakte hain.`);
+      messages.push(
+        `Maximum ${MAX_FILES} files hi attach kar sakte hain.`
+      );
     } else if (validFiles.length > remainingSlots) {
-      messages.push(`Sirf ${MAX_FILES} files allowed hain — extra files ignore kar di gayi hain.`);
+      messages.push(
+        `Sirf ${MAX_FILES} files allowed hain — extra files ignore kar di gayi hain.`
+      );
     }
 
     if (messages.length > 0) {
@@ -184,16 +236,31 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
     }
   };
 
+  // ==========================================
+  // REMOVE ATTACHMENT
+  // ==========================================
+
   const handleRemoveAttachment = (indexToRemove: number) => {
     setSelectedFiles((prev) => {
       const removedFile = prev[indexToRemove];
+
       if (removedFile) {
-        setUploadedDocNames((docs) => docs.filter((name) => name !== removedFile.name));
+        setUploadedDocNames((docs) =>
+          docs.filter((name) => name !== removedFile.name)
+        );
       }
-      return prev.filter((_, idx) => idx !== indexToRemove);
+
+      return prev.filter(
+        (_, idx) => idx !== indexToRemove
+      );
     });
+
     setError(null);
   };
+
+  // ==========================================
+  // RESET FORM
+  // ==========================================
 
   const resetForm = () => {
     setTitle('');
@@ -203,17 +270,23 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
     setSelectedFiles([]);
     setUploadedDocNames([]);
     setError(null);
+
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
   };
 
+  // ==========================================
+  // CREATE SHORT NOTE
+  // ==========================================
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     e.stopPropagation();
 
-    if (e.type !== 'submit') return;
-    if (submittingRef.current || uploadingFile || loading) return;
+    if (submittingRef.current || uploadingFile || loading) {
+      return;
+    }
 
     if (selectedFiles.length > MAX_FILES) {
       setError(`Maximum ${MAX_FILES} files hi upload kar sakte hain.`);
@@ -221,7 +294,9 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
     }
 
     if (!selectedFiles.every(isAllowedFile)) {
-      setError('Sirf PNG, GIF, JPG aur PDF files hi upload kar sakte hain.');
+      setError(
+        'Sirf PNG, GIF, JPG aur PDF files hi upload kar sakte hain.'
+      );
       return;
     }
 
@@ -230,7 +305,6 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
     setError(null);
     setSuccessMsg(null);
 
-    const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:9091';
     const refId =
       attachedVideoKey || selectedFiles.length > 0
         ? recorderReferenceId
@@ -247,60 +321,128 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
     };
 
     try {
-      const response = await fetch(`${apiBaseUrl}/api/v1/short-note/create`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      });
+      // 1. CREATE SHORT NOTE
+
+      const response = await fetch(
+        `${apiBaseUrl}/api/v1/short-note/create`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        }
+      );
 
       const data = await response.json().catch(() => ({}));
-      const createdNoteId = data?.data?.id ?? data?.id;
-      const noteRefId = createdNoteId || data?.data?.referenceId || refId;
 
       if (response.status === 409) {
-        setError(data.message || 'Duplicate note conflict.');
-        return;
+        throw new Error(
+          data.message || 'Duplicate note conflict.'
+        );
       }
 
       if (!response.ok) {
-        throw new Error(`Server error: ${response.status}`);
+        throw new Error(
+          data.message || `Server error: ${response.status}`
+        );
       }
 
-      if ((data.status === true || data.success === true || response.ok) && selectedFiles.length > 0) {
-        await uploadAllAttachmentsToDms(selectedFiles, String(noteRefId));
+      if (data.success === false || data.status === false) {
+        throw new Error(
+          data.message || 'Unable to create short note.'
+        );
       }
 
-      setSuccessMsg('Saved successfully. Redirecting to view page...');
+      // 2. GET CREATED NOTE ID
+
+      const createdNoteId =
+        data?.data?.id ?? data?.id;
+
+      const noteRefId =
+        createdNoteId || data?.data?.referenceId || refId;
+
+      if (!createdNoteId) {
+        throw new Error(
+          'Short note created, but note ID is missing in API response.'
+        );
+      }
+
+      // 3. UPLOAD ATTACHMENTS TO DMS
+
+      if (selectedFiles.length > 0) {
+        await uploadAllAttachmentsToDms(
+          selectedFiles,
+          String(noteRefId)
+        );
+      }
+
+      // 4. SUCCESS MESSAGE
+
+      setSuccessMsg(
+        'Short note created successfully. Redirecting...'
+      );
+
+      // 5. RESET FORM
+
       resetForm();
 
-      const targetRoute = getViewRoute(createdNoteId);
-      setTimeout(() => {
+      // 6. REDIRECT TO SHORT NOTE VIEW
+
+      const targetRoute =
+        `/short-note/${encodeURIComponent(String(createdNoteId))}`;
+
+      window.setTimeout(() => {
         navigate(targetRoute, {
-          state: { noteId: createdNoteId, referenceId: noteRefId, createdNote: data?.data ?? data },
+          state: {
+            noteId: createdNoteId,
+            referenceId: noteRefId,
+            createdNote: data?.data ?? data,
+          },
         });
       }, redirectDelayMs);
-    } catch (err) {
+
+    } catch (err: any) {
       console.error('Save error:', err);
-      setError('Unable to save this time. Try again.');
+
+      setError(
+        err.message || 'Unable to save this time. Try again.'
+      );
     } finally {
       submittingRef.current = false;
       setLoading(false);
     }
   };
 
+  // ==========================================
+  // UI
+  // ==========================================
+
   return (
     <div style={styles.container}>
-      <h2 style={styles.heading}>✨ Create Short Note with Studio Recording</h2>
+      <h2 style={styles.heading}>
+        ✨ Create Short Note with Studio Recording
+      </h2>
 
-      {error && <div style={styles.errorBanner}>{error}</div>}
-      {successMsg && <div style={styles.successBanner}>{successMsg}</div>}
+      {error && (
+        <div style={styles.errorBanner}>
+          {error}
+        </div>
+      )}
+
+      {successMsg && (
+        <div style={styles.successBanner}>
+          {successMsg}
+        </div>
+      )}
 
       <form
         onSubmit={handleSubmit}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'BUTTON') {
+          if (
+            e.key === 'Enter' &&
+            (e.target as HTMLElement).tagName === 'BUTTON'
+          ) {
             e.preventDefault();
           }
         }}
@@ -308,7 +450,10 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
       >
         <div style={styles.row}>
           <div style={{ ...styles.inputGroup, flex: 2 }}>
-            <label style={styles.label}>Note Title</label>
+            <label style={styles.label}>
+              Note Title
+            </label>
+
             <input
               type="text"
               placeholder="Enter quick title..."
@@ -320,15 +465,23 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
           </div>
 
           <div style={{ ...styles.inputGroup, flex: 1 }}>
-            <label style={styles.label}>Category Type</label>
+            <label style={styles.label}>
+              Category Type
+            </label>
+
             <select
               value={categoryType}
-              onChange={(e) => setCategoryType(e.target.value)}
+              onChange={(e) =>
+                setCategoryType(e.target.value)
+              }
               required
               style={styles.selectInput}
             >
               {CATEGORY_TYPES.map((cat) => (
-                <option key={cat.value} value={cat.value}>
+                <option
+                  key={cat.value}
+                  value={cat.value}
+                >
                   {cat.label}
                 </option>
               ))}
@@ -337,7 +490,10 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
         </div>
 
         <div style={styles.inputGroup}>
-          <label style={styles.label}>Note Content / Description</label>
+          <label style={styles.label}>
+            Note Content / Description
+          </label>
+
           <textarea
             placeholder="Write your quick note here..."
             value={content}
@@ -362,9 +518,14 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
               onChange={handleFileChange}
               style={{ display: 'none' }}
             />
+
             <button
               type="button"
-              disabled={uploadingFile || loading || selectedFiles.length >= MAX_FILES}
+              disabled={
+                uploadingFile ||
+                loading ||
+                selectedFiles.length >= MAX_FILES
+              }
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -372,21 +533,39 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
               }}
               style={{
                 ...styles.attachBtn,
-                opacity: selectedFiles.length >= MAX_FILES ? 0.5 : 1,
-                cursor: selectedFiles.length >= MAX_FILES ? 'not-allowed' : 'pointer',
+                opacity:
+                  selectedFiles.length >= MAX_FILES
+                    ? 0.5
+                    : 1,
+                cursor:
+                  selectedFiles.length >= MAX_FILES
+                    ? 'not-allowed'
+                    : 'pointer',
               }}
             >
-              {uploadingFile ? 'Uploading...' : `📎 Attach Files (${selectedFiles.length}/${MAX_FILES})`}
+              {uploadingFile
+                ? 'Uploading...'
+                : `📎 Attach Files (${selectedFiles.length}/${MAX_FILES})`}
             </button>
 
             {selectedFiles.map((file, idx) => {
-              const isUploaded = uploadedDocNames.includes(file.name);
+              const isUploaded =
+                uploadedDocNames.includes(file.name);
+
               return (
-                <div key={`${file.name}-${idx}`} style={styles.fileChip}>
+                <div
+                  key={`${file.name}-${idx}`}
+                  style={styles.fileChip}
+                >
                   <span>
                     {file.name}
-                    {isUploaded ? ' ✓' : uploadingFile ? ' (uploading...)' : ''}
+                    {isUploaded
+                      ? ' ✓'
+                      : uploadingFile
+                        ? ' (uploading...)'
+                        : ''}
                   </span>
+
                   <button
                     type="button"
                     disabled={uploadingFile || loading}
@@ -406,11 +585,15 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
         </div>
 
         <div style={styles.attachmentSection}>
-          <label style={styles.label}>🎥 Live Video Recorder Studio</label>
+          <label style={styles.label}>
+            🎥 Live Video Recorder Studio
+          </label>
 
           {attachedVideoKey ? (
             <div style={styles.successBadge}>
-              <span>✅ Video Attached: {attachedVideoKey}</span>
+              <span>
+                ✅ Video Attached: {attachedVideoKey}
+              </span>
 
               <div style={styles.actionGroup}>
                 <button
@@ -439,13 +622,27 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
           )}
         </div>
 
-        <button type="submit" disabled={loading || uploadingFile} style={styles.submitBtn}>
-          {loading ? 'Saving Note...' : 'Save Short Note'}
+        <button
+          type="submit"
+          disabled={loading || uploadingFile}
+          style={{
+            ...styles.submitBtn,
+            opacity: loading ? 0.7 : 1,
+            cursor: loading ? 'wait' : 'pointer',
+          }}
+        >
+          {loading
+            ? 'Saving Note...'
+            : 'Save Short Note'}
         </button>
       </form>
     </div>
   );
 };
+
+// ==========================================
+// STYLES
+// ==========================================
 
 const styles: Record<string, React.CSSProperties> = {
   container: {
@@ -459,12 +656,14 @@ const styles: Record<string, React.CSSProperties> = {
     fontFamily: 'Inter, system-ui, sans-serif',
     boxShadow: '0 10px 25px rgba(0,0,0,0.5)',
   },
+
   heading: {
     fontSize: '20px',
     fontWeight: 700,
     marginBottom: '24px',
     color: '#f4f4f5',
   },
+
   errorBanner: {
     backgroundColor: 'rgba(239, 68, 68, 0.2)',
     border: '1px solid #ef4444',
@@ -474,6 +673,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: '13px',
     marginBottom: '16px',
   },
+
   successBanner: {
     backgroundColor: 'rgba(16, 185, 129, 0.15)',
     border: '1px solid #10b981',
@@ -483,26 +683,31 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: '13px',
     marginBottom: '16px',
   },
+
   form: {
     display: 'flex',
     flexDirection: 'column',
     gap: '20px',
   },
+
   row: {
     display: 'flex',
     gap: '16px',
     flexWrap: 'wrap',
   },
+
   inputGroup: {
     display: 'flex',
     flexDirection: 'column',
     gap: '8px',
   },
+
   label: {
     fontSize: '13px',
     fontWeight: 600,
     color: '#a1a1aa',
   },
+
   textInput: {
     backgroundColor: '#18181b',
     border: '1px solid #27272a',
@@ -512,6 +717,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: '14px',
     outline: 'none',
   },
+
   selectInput: {
     backgroundColor: '#18181b',
     border: '1px solid #27272a',
@@ -522,6 +728,7 @@ const styles: Record<string, React.CSSProperties> = {
     outline: 'none',
     cursor: 'pointer',
   },
+
   textarea: {
     backgroundColor: '#18181b',
     border: '1px solid #27272a',
@@ -532,17 +739,20 @@ const styles: Record<string, React.CSSProperties> = {
     outline: 'none',
     resize: 'vertical',
   },
+
   attachmentSection: {
     display: 'flex',
     flexDirection: 'column',
     gap: '8px',
   },
+
   attachmentRow: {
     display: 'flex',
     alignItems: 'center',
     gap: '12px',
     flexWrap: 'wrap',
   },
+
   attachBtn: {
     backgroundColor: '#27272a',
     color: '#f4f4f5',
@@ -553,6 +763,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 600,
     cursor: 'pointer',
   },
+
   fileChip: {
     display: 'flex',
     alignItems: 'center',
@@ -564,6 +775,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: '13px',
     color: '#e4e4e7',
   },
+
   successBadge: {
     display: 'flex',
     justifyContent: 'space-between',
@@ -577,11 +789,13 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: '8px',
     fontSize: '13px',
   },
+
   actionGroup: {
     display: 'flex',
     alignItems: 'center',
     gap: '14px',
   },
+
   removeBtn: {
     background: 'transparent',
     border: 'none',
@@ -590,11 +804,13 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 600,
     fontSize: '12px',
   },
+
   recorderContainer: {
     borderRadius: '8px',
     overflow: 'hidden',
     border: '1px solid #27272a',
   },
+
   submitBtn: {
     backgroundColor: '#3b82f6',
     color: '#ffffff',
