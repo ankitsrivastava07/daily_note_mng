@@ -140,9 +140,12 @@ function ShortNoteView() {
     const handleDeleteShortNote = async () => {
         if (!window.confirm("Are you sure you want to delete this note?")) return;
 
+        const hasAttachments =
+            Number(shortNote?.numberOfAttachments || 0) > 0;
+
         try {
             const res = await fetch(
-                `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(id || "")}`,
+                `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(id || "")}?attachment=${hasAttachments}`,
                 {
                     method: "DELETE",
                     headers: {
