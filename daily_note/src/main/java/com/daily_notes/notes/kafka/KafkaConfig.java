@@ -81,6 +81,7 @@ public class KafkaConfig {
     }
 
     @Bean
+    @Primary
     public ProducerFactory<String, String> producerFactory()
             throws IOException {
 
@@ -136,7 +137,9 @@ public class KafkaConfig {
         return new DefaultKafkaProducerFactory<>(config);
     }
 
+
     @Bean
+    @Primary
     public KafkaTemplate<String, String> kafkaTemplate(
             ProducerFactory<String, String> producerFactory) {
 

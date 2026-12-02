@@ -16,7 +16,7 @@ public interface ShortNoteService {
 
     Page<ShortNoteEntity> getAllShortNotes(String userId, Integer limit, Map<String, AttributeValue> attributeValueMap);
 
-    ApiResponse deleteShortNoteById(String userId, String noteId);
+    ApiResponse deleteShortNoteById(String userId, String noteId, Boolean attachment);
 
     ApiResponse updateShortNote(UpdateShortNoteDto updateShortNoteDto)
             throws Exception;

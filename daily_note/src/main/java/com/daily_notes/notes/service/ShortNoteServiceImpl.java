@@ -173,18 +173,19 @@ public class ShortNoteServiceImpl implements ShortNoteService {
     }
 
     @Override
-    public ApiResponse deleteShortNoteById(String userId, String noteId) {
+    public ApiResponse deleteShortNoteById(String userId, String noteId, Boolean attachment) {
         logger.info("Deleting short note with noteId: {}, userId: {}", noteId, userId);
         shortNoteDao.deleteShortNoteById(userId, noteId);
-        try {
-            Map<String, String> payload = new HashMap<>();
-            payload.put("refId", noteId);
-            payload.put("userId", userId);
-            kafkaTemplate.send(shortNoteDeleteEventTopicName, objectMapper.writeValueAsString(payload));
-        } catch (JsonProcessingException exp) {
-            logger.error("Error occurred while sending delete event for short note: {}", noteId, exp);
-            throw new IllegalArgumentException("Invalid json exception " + exp.getMessage());
-        }
+        if (attachment)
+            try {
+                Map<String, String> payload = new HashMap<>();
+                payload.put("refId", noteId);
+                payload.put("userId", userId);
+                kafkaTemplate.send(shortNoteDeleteEventTopicName, objectMapper.writeValueAsString(payload));
+            } catch (JsonProcessingException exp) {
+                logger.error("Error occurred while sending delete event for short note: {}", noteId, exp);
+                throw new IllegalArgumentException("Invalid json exception " + exp.getMessage());
+            }
         return new ApiResponse()
                 .success(Boolean.TRUE)
                 .message("Short note deleted successfully");

@@ -90,7 +90,7 @@ public class ShortNoteController {
 
     @DeleteMapping("/{shortNoteId}")
     public ResponseEntity<?> deleteShortNoteById(@RequestHeader String userId,
-                                                 @PathVariable String shortNoteId) {
-        return new ResponseEntity<>(shortNoteService.deleteShortNoteById(userId, shortNoteId), HttpStatus.OK);
+                                                 @PathVariable String shortNoteId, @RequestParam Boolean attachment) {
+        return new ResponseEntity<>(shortNoteService.deleteShortNoteById(userId, shortNoteId, attachment), HttpStatus.OK);
     }
 }
