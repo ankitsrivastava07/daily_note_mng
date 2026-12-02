@@ -1,4 +1,5 @@
 import React, { useState, useRef, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import VideoRecorderComponent from './VideoRecorderComponent';
 
 const MAX_FILES = 3;
@@ -18,8 +19,15 @@ const CATEGORY_TYPES = [
   { value: 'QUICK_IDEA', label: '💡 Quick Idea / Brainstorm' },
   { value: 'TUTORIAL_DEMO', label: '🎥 Tutorial / Screen Demo' },
   { value: 'PERSONAL', label: '📝 Personal Reminder' },
-  { value: 'Others', label: 'Others ' },
+  { value: 'Others', label: 'Others' },
 ];
+
+interface CreateShortNoteProps {
+  /** Optional custom view route builder, e.g. (id) => `/short-notes/${id}` */
+  getViewRoute?: (noteId?: string | number) => string;
+  /** Delay in ms before navigating so user can see the success message */
+  redirectDelayMs?: number;
+}
 
 const isAllowedFile = (file: File): boolean => {
   const lowerName = file.name.toLowerCase();
@@ -30,9 +38,14 @@ const isAllowedFile = (file: File): boolean => {
   return hasAllowedExt && hasAllowedMime;
 };
 
-export const CreateShortNote: React.FC = () => {
+export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
+  getViewRoute = (noteId) => (noteId ? `/notes/${noteId}` : '/notes'),
+  redirectDelayMs = 700,
+}) => {
+  const navigate = useNavigate();
+
   const [title, setTitle] = useState('');
-  const [categoryType, setCategoryType] = useState<string>('Other');
+  const [categoryType, setCategoryType] = useState<string>('LECTURE_NOTE');
   const [content, setContent] = useState('');
   const [attachedVideoKey, setAttachedVideoKey] = useState<string | null>(null);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -56,7 +69,7 @@ export const CreateShortNote: React.FC = () => {
 
   const handleVideoUploadSuccess = (fileName: string) => {
     setAttachedVideoKey(fileName);
-    setSuccessMsg('Video recording attach succsesfully.');
+    setSuccessMsg('Video recording attached successfully.');
   };
 
   const uploadSingleAttachmentToDms = async (file: File, refId: string) => {
@@ -80,11 +93,11 @@ export const CreateShortNote: React.FC = () => {
     }
 
     const payload = await presignRes.json();
-    console.log('Presign response:', payload);
-
     const firstItem = payload?.data?.[0];
-    const uploadUrl: string | undefined = firstItem;
-    const dmsId: number | string | undefined = firstItem?.id ?? firstItem?.fileId;
+    const uploadUrl: string | undefined =
+      typeof firstItem === 'string' ? firstItem : firstItem?.uploadUrl || firstItem?.url;
+    const dmsId: number | string | undefined =
+      typeof firstItem === 'object' ? firstItem?.id ?? firstItem?.fileId : undefined;
 
     if (!uploadUrl) {
       throw new Error('Presigned upload URL missing in response');
@@ -154,9 +167,7 @@ export const CreateShortNote: React.FC = () => {
 
     const messages: string[] = [];
     if (invalidFiles.length > 0) {
-      messages.push(
-        ` PNG, GIF, JPG aur PDF files allowed. : ${invalidFiles.join(', ')}`
-      );
+      messages.push(`Sirf PNG, GIF, JPG aur PDF files allowed hain: ${invalidFiles.join(', ')}`);
     }
     if (remainingSlots <= 0) {
       messages.push(`Maximum ${MAX_FILES} files hi attach kar sakte hain.`);
@@ -186,7 +197,7 @@ export const CreateShortNote: React.FC = () => {
 
   const resetForm = () => {
     setTitle('');
-    setCategoryType('Other');
+    setCategoryType('LECTURE_NOTE');
     setContent('');
     setAttachedVideoKey(null);
     setSelectedFiles([]);
@@ -201,7 +212,6 @@ export const CreateShortNote: React.FC = () => {
     e.preventDefault();
     e.stopPropagation();
 
-    // Prevent non-submit events (like buttons inside child components) from saving
     if (e.type !== 'submit') return;
     if (submittingRef.current || uploadingFile || loading) return;
 
@@ -245,11 +255,12 @@ export const CreateShortNote: React.FC = () => {
         body: JSON.stringify(payload),
       });
 
-      const data = await response.json();
-      const noteRefId = data?.data?.id || data?.id || refId;
+      const data = await response.json().catch(() => ({}));
+      const createdNoteId = data?.data?.id ?? data?.id;
+      const noteRefId = createdNoteId || data?.data?.referenceId || refId;
 
       if (response.status === 409) {
-        setError(data.message);
+        setError(data.message || 'Duplicate note conflict.');
         return;
       }
 
@@ -258,11 +269,18 @@ export const CreateShortNote: React.FC = () => {
       }
 
       if ((data.status === true || data.success === true || response.ok) && selectedFiles.length > 0) {
-        await uploadAllAttachmentsToDms(selectedFiles, noteRefId);
+        await uploadAllAttachmentsToDms(selectedFiles, String(noteRefId));
       }
 
-      setSuccessMsg('Saved successfully.');
-      resetForm()
+      setSuccessMsg('Saved successfully. Redirecting to view page...');
+      resetForm();
+
+      const targetRoute = getViewRoute(createdNoteId);
+      setTimeout(() => {
+        navigate(targetRoute, {
+          state: { noteId: createdNoteId, referenceId: noteRefId, createdNote: data?.data ?? data },
+        });
+      }, redirectDelayMs);
     } catch (err) {
       console.error('Save error:', err);
       setError('Unable to save this time. Try again.');
