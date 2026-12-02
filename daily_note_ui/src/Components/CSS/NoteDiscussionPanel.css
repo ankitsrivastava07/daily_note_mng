@@ -1,0 +1,217 @@
+.ndp-container {
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  margin-top: 20px;
+  overflow: hidden;
+  font-family: inherit;
+}
+
+.ndp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.ndp-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ndp-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.ndp-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.ndp-status.online {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.ndp-status.offline {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.ndp-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.ndp-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  max-height: 340px;
+  overflow-y: auto;
+  background: #fcfcfd;
+}
+
+.ndp-empty {
+  text-align: center;
+  color: #94a3b8;
+  font-size: 13px;
+  padding: 28px 0;
+}
+
+.ndp-msg-row {
+  display: flex;
+  width: 100%;
+}
+
+.ndp-msg-row.mine {
+  justify-content: flex-end;
+}
+
+.ndp-msg-row.theirs {
+  justify-content: flex-start;
+}
+
+.ndp-bubble {
+  max-width: 75%;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.ndp-msg-row.mine .ndp-bubble {
+  background: #2563eb;
+  color: #ffffff;
+  border-bottom-right-radius: 3px;
+}
+
+.ndp-msg-row.theirs .ndp-bubble {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-bottom-left-radius: 3px;
+}
+
+.ndp-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 11px;
+  opacity: 0.8;
+  margin-bottom: 3px;
+}
+
+.ndp-text {
+  margin: 0;
+  word-break: break-word;
+}
+
+.ndp-attachment {
+  margin-top: 6px;
+}
+
+.ndp-preview-img {
+  max-width: 210px;
+  max-height: 150px;
+  border-radius: 8px;
+  display: block;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+.ndp-file-pill {
+  display: inline-block;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.2);
+  color: inherit;
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ndp-selected-file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 14px;
+  background: #eff6ff;
+  border-top: 1px solid #dbeafe;
+  font-size: 12px;
+  color: #1d4ed8;
+}
+
+.ndp-remove-file {
+  background: none;
+  border: none;
+  color: #dc2626;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.ndp-input-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: #ffffff;
+  border-top: 1px solid #e2e8f0;
+}
+
+.ndp-attach-btn {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 7px 10px;
+  cursor: pointer;
+  font-size: 15px;
+}
+
+.ndp-attach-btn:hover {
+  background: #e2e8f0;
+}
+
+.ndp-text-input {
+  flex: 1;
+  padding: 8px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 14px;
+  outline: none;
+}
+
+.ndp-text-input:focus {
+  border-color: #2563eb;
+}
+
+.ndp-send-btn {
+  background: #2563eb;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ndp-send-btn:disabled {
+  background: #94a3b8;
+  cursor: not-allowed;
+}
