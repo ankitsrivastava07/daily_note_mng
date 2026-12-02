@@ -11,10 +11,12 @@ import com.daily_notes.notes.mapper.CustomMapper;
 import com.daily_notes.notes.records.ApiResponse;
 import com.daily_notes.notes.utility.constant.ApiResponseConstant;
 import com.daily_notes.notes.utility.constant.TokenUtil;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.configurationprocessor.json.JSONObject;
 import org.springframework.http.*;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
@@ -33,10 +35,13 @@ public class ShortNoteServiceImpl implements ShortNoteService {
     @Value("${kafka.short-note-delete-event-topic-name}")
     private String shortNoteDeleteEventTopicName;
 
+    private ObjectMapper objectMapper;
+
     public ShortNoteServiceImpl(ShortNoteDao shortNoteDao,
-                                KafkaTemplate<String, String> kafkaTemplate) {
+                                KafkaTemplate<String, String> kafkaTemplate, ObjectMapper objectMapper) {
         this.shortNoteDao = shortNoteDao;
         this.kafkaTemplate = kafkaTemplate;
+        this.objectMapper = objectMapper;
     }
 
     @Override
@@ -171,11 +176,15 @@ public class ShortNoteServiceImpl implements ShortNoteService {
     public ApiResponse deleteShortNoteById(String userId, String noteId) {
         logger.info("Deleting short note with noteId: {}, userId: {}", noteId, userId);
         shortNoteDao.deleteShortNoteById(userId, noteId);
-        Map<String, String> payload = new HashMap<>();
-        payload.put("refId", noteId);
-        payload.put("userId", userId);
-        String json = new JSONObject(payload).toString();
-        kafkaTemplate.send(shortNoteDeleteEventTopicName, json);
+        try {
+            Map<String, String> payload = new HashMap<>();
+            payload.put("refId", noteId);
+            payload.put("userId", userId);
+            kafkaTemplate.send(shortNoteDeleteEventTopicName, objectMapper.writeValueAsString(payload));
+        } catch (JsonProcessingException exp) {
+            logger.error("Error occurred while sending delete event for short note: {}", noteId, exp);
+            throw new IllegalArgumentException("Invalid json exception " + exp.getMessage());
+        }
         return new ApiResponse()
                 .success(Boolean.TRUE)
                 .message("Short note deleted successfully");
