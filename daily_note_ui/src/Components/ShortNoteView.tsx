@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
+import { useNoteCollaboration } from "./hooks/useNoteCollaboration";
 
 import "./CSS/ShortNoteComponent.css";
 import "./CSS/ShortNoteViewCss.css";
@@ -118,6 +119,7 @@ const normalizePresignedItems = (payload: any, files: File[]): PresignedUploadIt
 function ShortNoteView() {
     const { id } = useParams();
     const navigate = useNavigate();
+    useNoteCollaboration(id ?? "", DEFAULT_USER_ID);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     const attachmentCountRef = useRef<number>(0);
 
@@ -1321,6 +1323,7 @@ function ShortNoteView() {
                             <span className="short-note-info-label">Created At</span>
                             <span className="short-note-info-value">{formatDate(shortNote.createdAt)}</span>
                         </div>
+
                         {shortNote.updatedAt && (
                             <div className="short-note-info-item">
                                 <span className="short-note-info-label">Updated At</span>

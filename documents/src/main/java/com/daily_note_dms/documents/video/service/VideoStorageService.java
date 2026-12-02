@@ -1,3 +1,4 @@
+/*
 package com.daily_note_dms.documents.video.service;
 
 import com.daily_note_dms.documents.dto.PreSignedUrlResponse;
@@ -158,7 +159,8 @@ public class VideoStorageService {
         );
     }
 
-   /* public String getPresignedViewUrl(String s3Key) {
+   */
+/* public String getPresignedViewUrl(String s3Key) {
         GetObjectRequest getObjectRequest = GetObjectRequest.builder()
                 .bucket(bucketName)
                 .key(s3Key)
@@ -171,7 +173,8 @@ public class VideoStorageService {
 
         PresignedGetObjectRequest presignedRequest = s3Presigner.presignGetObject(presignRequest);
         return presignedRequest.url().toString();
-    }*/
+    }*//*
+
 
     // Fetch only the filename without folder prefix (e.g., "folder/test.pdf" -> "test.pdf")
     public List<String> listCleanFileNames(String folderPrefix) {
@@ -440,10 +443,12 @@ public class VideoStorageService {
         return Integer.parseInt(matcher.group(1));
     }
 
-    /**
+    */
+/**
      * Streams all MediaRecorder chunks sequentially as ONE video response.
      * Does not load the complete video into application memory.
-     */
+     *//*
+
     public void streamChunkedVideo(
             String userId,
             String baseFileName,
@@ -647,4 +652,4 @@ public class VideoStorageService {
 
         return presignedRequest.url().toString();
     }
-}
+}*/

@@ -1,3 +1,4 @@
+/*
 package com.daily_note_dms.documents.video.controller;
 
 import com.daily_note_dms.documents.dto.ApiResponse;
@@ -5,7 +6,6 @@ import com.daily_note_dms.documents.dto.PreSignedUrlResponse;
 import com.daily_note_dms.documents.dto.VideoConfirmRequest;
 import com.daily_note_dms.documents.dto.VideoUploadRequest;
 import com.daily_note_dms.documents.video.dto.StatusUpdateRequest;
-import com.daily_note_dms.documents.video.entity.VideoRecording;
 import com.daily_note_dms.documents.video.service.VideoMergeService;
 import com.daily_note_dms.documents.video.service.VideoStorageService;
 import org.slf4j.Logger;
@@ -57,7 +57,8 @@ public class VideoController {
     }
 
     // Merge commented out — chunks stay as parts in S3 without backend merging
-    /*
+    */
+/*
     @PostMapping("/merge-chunks")
     public ResponseEntity<?> mergeChunks(
             @RequestParam String baseFileName,
@@ -72,7 +73,8 @@ public class VideoController {
                 "finalUrl", finalUrl
         ));
     }
-    */
+    *//*
+
 
     @PostMapping("/register-chunks")
     public ResponseEntity<?> registerChunks(
@@ -293,4 +295,4 @@ public class VideoController {
             String eTag
     ) {
     }
-}
+}*/

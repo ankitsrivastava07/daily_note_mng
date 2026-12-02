@@ -1,3 +1,4 @@
+/*
 package com.daily_note_dms.documents.video.repo;
 
 import com.daily_note_dms.documents.video.entity.VideoRecording;
@@ -98,4 +99,4 @@ public class VideoRepository {
                 .build();
         videoTable.deleteItem(r -> r.key(key));
     }
-}
+}*/
