@@ -16,6 +16,7 @@ import org.springframework.kafka.core.ProducerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -40,26 +41,17 @@ public class KafkaConfig {
     @Value("${spring.kafka.ssl.trust-store-type:PEM}")
     private String trustStoreType;
 
+    @Value("${KAFKA_CA_PEM:}")
+    private String caPemFromEnv;
+
     @Value("${spring.kafka.ssl.trust-store-location:classpath:kafka-ca.pem}")
     private Resource trustStoreLocation;
-    private volatile String cachedTrustStorePath;
 
-    private synchronized String resolveTrustStorePath() throws IOException {
-        if (cachedTrustStorePath != null) {
-            return cachedTrustStorePath;
+    private String resolveCertificateContent() throws IOException {
+        if (caPemFromEnv != null && !caPemFromEnv.isBlank()) {
+            return caPemFromEnv.replace("\\n", "\n");
         }
-        try {
-            cachedTrustStorePath = trustStoreLocation.getFile().getAbsolutePath();
-            return cachedTrustStorePath;
-        } catch (IOException ex) {
-            try (InputStream in = trustStoreLocation.getInputStream()) {
-                Path tempCert = Files.createTempFile("aiven-kafka-ca-", ".pem");
-                tempCert.toFile().deleteOnExit();
-                Files.copy(in, tempCert, StandardCopyOption.REPLACE_EXISTING);
-                cachedTrustStorePath = tempCert.toAbsolutePath().toString();
-                return cachedTrustStorePath;
-            }
-        }
+        return new String(trustStoreLocation.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
     }
 
     @Bean
@@ -76,7 +68,7 @@ public class KafkaConfig {
         config.put(SaslConfigs.SASL_JAAS_CONFIG, jaasConfig);
 
         config.put(SslConfigs.SSL_TRUSTSTORE_TYPE_CONFIG, trustStoreType);
-        config.put(SslConfigs.SSL_TRUSTSTORE_LOCATION_CONFIG, resolveTrustStorePath());
+        config.put(SslConfigs.SSL_TRUSTSTORE_CERTIFICATES_CONFIG, resolveCertificateContent());
         config.put("enable.metrics.push", false);
 
         return new DefaultKafkaProducerFactory<>(config);
