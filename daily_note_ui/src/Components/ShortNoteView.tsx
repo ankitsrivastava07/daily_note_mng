@@ -4,7 +4,7 @@ import { useNoteCollaboration } from "./hooks/useNoteCollaboration";
 
 import "./CSS/ShortNoteComponent.css";
 import "./CSS/ShortNoteViewCss.css";
-
+import NoteCollaborationPanel from "./NoteCollaborationPanel";
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 const DMS_API_BASE_URL = import.meta.env.VITE_DMS_API_BASE_URL;
 
@@ -1323,6 +1323,13 @@ function ShortNoteView() {
                             <span className="short-note-info-label">Created At</span>
                             <span className="short-note-info-value">{formatDate(shortNote.createdAt)}</span>
                         </div>
+
+                        {id && (
+                            <NoteCollaborationPanel
+                                noteId={id}
+                                currentUserId={DEFAULT_USER_ID}
+                            />
+                        )}
 
                         {shortNote.updatedAt && (
                             <div className="short-note-info-item">

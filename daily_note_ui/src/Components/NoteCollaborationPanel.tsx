@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { useNoteCollaboration } from "./hooks/useNoteCollaboration";
-import "./NoteCollaborationPanel.css";
 
 const ALLOWED_EXTENSIONS = /\.(jpe?g|png|gif|pdf)$/i;
 
