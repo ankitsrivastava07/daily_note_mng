@@ -1,15 +1,17 @@
+
 package com.daily_notes.notes.kafka;
 
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.config.SaslConfigs;
 import org.apache.kafka.common.config.SslConfigs;
 import org.apache.kafka.common.serialization.StringSerializer;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
+
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
@@ -17,9 +19,6 @@ import org.springframework.kafka.core.ProducerFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -35,7 +34,7 @@ public class KafkaConfig {
     @Value("${spring.kafka.properties.sasl.jaas.config}")
     private String jaasConfig;
 
-    @Value("${spring.kafka.properties.security.protocol}")
+    @Value("${spring.kafka.properties.security.protocol:SASL_SSL}")
     private String securityProtocol;
 
     @Value("${spring.kafka.ssl.trust-store-type:PEM}")
@@ -47,36 +46,100 @@ public class KafkaConfig {
     @Value("${spring.kafka.ssl.trust-store-location:classpath:kafka-ca.pem}")
     private Resource trustStoreLocation;
 
+
     private String resolveCertificateContent() throws IOException {
+
+        String certificate;
+
+        // AWS Lambda environment variable
         if (caPemFromEnv != null && !caPemFromEnv.isBlank()) {
-            return caPemFromEnv.replace("\\n", "\n");
+
+            certificate = caPemFromEnv.replace("\\n", "\n");
+
+        } else {
+
+            // Local development / packaged JAR fallback
+            try (InputStream inputStream =
+                         trustStoreLocation.getInputStream()) {
+
+                certificate = new String(
+                        inputStream.readAllBytes(),
+                        StandardCharsets.UTF_8
+                );
+            }
         }
-        return new String(trustStoreLocation.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+
+        certificate = certificate.trim();
+
+        if (!certificate.contains("-----BEGIN CERTIFICATE-----")) {
+            throw new IllegalStateException(
+                    "Invalid Kafka CA certificate. PEM certificate is missing."
+            );
+        }
+
+        return certificate;
     }
+
 
     @Bean
     @Primary
-    public ProducerFactory<String, String> producerFactory() throws IOException {
+    public ProducerFactory<String, String> producerFactory()
+            throws IOException {
+
         Map<String, Object> config = new HashMap<>();
 
-        config.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
-        config.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
-        config.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        config.put(
+                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG,
+                bootstrapServers
+        );
 
-        config.put("security.protocol", securityProtocol);
-        config.put(SaslConfigs.SASL_MECHANISM, saslMechanism);
-        config.put(SaslConfigs.SASL_JAAS_CONFIG, jaasConfig);
+        config.put(
+                ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG,
+                StringSerializer.class
+        );
 
-        config.put(SslConfigs.SSL_TRUSTSTORE_TYPE_CONFIG, trustStoreType);
-        config.put(SslConfigs.SSL_TRUSTSTORE_CERTIFICATES_CONFIG, resolveCertificateContent());
+        config.put(
+                ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG,
+                StringSerializer.class
+        );
+
+        config.put(
+                "security.protocol",
+                securityProtocol
+        );
+
+        config.put(
+                SaslConfigs.SASL_MECHANISM,
+                saslMechanism
+        );
+
+        config.put(
+                SaslConfigs.SASL_JAAS_CONFIG,
+                jaasConfig
+        );
+
+        // PEM SSL configuration
+        config.put(
+                SslConfigs.SSL_TRUSTSTORE_TYPE_CONFIG,
+                trustStoreType
+        );
+
+        config.put(
+                SslConfigs.SSL_TRUSTSTORE_CERTIFICATES_CONFIG,
+                resolveCertificateContent()
+        );
+
         config.put("enable.metrics.push", false);
 
         return new DefaultKafkaProducerFactory<>(config);
     }
 
+
     @Bean
     @Primary
-    public KafkaTemplate<String, String> kafkaTemplate(ProducerFactory<String, String> producerFactory) {
+    public KafkaTemplate<String, String> kafkaTemplate(
+            ProducerFactory<String, String> producerFactory) {
+
         return new KafkaTemplate<>(producerFactory);
     }
 }
