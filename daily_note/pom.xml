@@ -115,10 +115,10 @@
           </dependency>-->
 
         <!-- Resilience4j -->
-        <dependency>
+ <!--       <dependency>
             <groupId>org.springframework.cloud</groupId>
             <artifactId>spring-cloud-starter-circuitbreaker-resilience4j</artifactId>
-        </dependency>
+        </dependency>-->
 
         <!-- &lt;!&ndash; Bucket4j Rate Limiting &ndash;&gt;
          <dependency>
