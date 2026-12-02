@@ -1214,7 +1214,7 @@ function ShortNoteView() {
                                     alt="Loading attachments"
                                     className="short-note-dms-loading-gif"
                                 />
-                                <p>Retrieving attachments from DMS...</p>
+                                <p>Loading...</p>
                             </div>
                         )}
 
