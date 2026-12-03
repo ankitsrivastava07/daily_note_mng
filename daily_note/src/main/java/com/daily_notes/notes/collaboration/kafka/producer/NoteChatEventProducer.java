@@ -1,12 +1,15 @@
-package com.daily_notes.notes.collaboration.service;
+package com.daily_notes.notes.collaboration.kafka.producer;
 
 import com.daily_notes.notes.collaboration.constants.CollaborationConstants;
 import com.daily_notes.notes.collaboration.dto.NoteChatMessageDto;
+import com.daily_notes.notes.collaboration.exception.CollaborationServiceException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.clients.producer.RecordMetadata;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.SendResult;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -26,6 +29,11 @@ public class NoteChatEventProducer {
     }
 
     public void publishChatEvent(NoteChatMessageDto payload) {
+        if (payload == null) {
+            log.warn("Skipped chat publish: payload is null");
+            return;
+        }
+
         try {
             String json = objectMapper.writeValueAsString(payload);
             ProducerRecord<String, String> record = new ProducerRecord<>(
@@ -41,14 +49,21 @@ public class NoteChatEventProducer {
                 );
             }
 
-            kafkaTemplate.send(record)
+            SendResult<String, String> result = kafkaTemplate.send(record)
                     .get(CollaborationConstants.KAFKA_PUBLISH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
 
-            log.info("Published note chat event | eventId={} noteId={} senderId={}",
-                    payload.eventId(), payload.noteId(), payload.senderId());
+            RecordMetadata meta = result != null ? result.getRecordMetadata() : null;
+            log.info("Published note chat event | eventId={} correlationId={} noteId={} senderId={} partition={} offset={}",
+                    payload.eventId(),
+                    payload.correlationId(),
+                    payload.noteId(),
+                    payload.senderId(),
+                    meta != null ? meta.partition() : -1,
+                    meta != null ? meta.offset() : -1L);
 
         } catch (Exception ex) {
-            log.error("Kafka publish failed | noteId={}", payload.noteId(), ex);
+            log.error("Kafka publish failed | eventId={} correlationId={} noteId={} senderId={}",
+                    payload.eventId(), payload.correlationId(), payload.noteId(), payload.senderId(), ex);
             throw new CollaborationServiceException("KAFKA_PUBLISH_ERROR", "Failed to publish chat event", ex);
         }
     }
