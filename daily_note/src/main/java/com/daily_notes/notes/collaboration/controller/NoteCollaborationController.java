@@ -50,16 +50,48 @@ public class NoteCollaborationController {
         return ResponseEntity.ok("CONNECTED");
     }
 
-    @PostMapping(value = "/ws/disconnect", consumes = "*/*")
-    public ResponseEntity<String> onDisconnect(@RequestBody String rawPayload) throws Exception {
-        JsonNode payload = new ObjectMapper().readTree(rawPayload);
-        String connectionId = payload.path("connectionId").asText();
-        String noteId = payload.path("noteId").asText("global");
-        if (noteId.isBlank()) noteId = "global";
 
-        collaborationService.removeConnection(noteId, connectionId);
-        log.info("WS Disconnected | noteId={} connectionId={}", noteId, connectionId);
-        return ResponseEntity.ok("DISCONNECTED");
+    @PostMapping(value = "/ws/disconnect", consumes = "*/*")
+    public ResponseEntity<String> onDisconnect(
+            @RequestBody(required = false) String rawPayload) {
+
+        log.info("WS disconnect request received. payloadPresent={}",
+                rawPayload != null && !rawPayload.isBlank());
+
+        try {
+            if (rawPayload == null || rawPayload.isBlank()) {
+                log.warn("WS disconnect received with empty payload");
+                return ResponseEntity.ok("DISCONNECTED");
+            }
+
+            JsonNode payload = new ObjectMapper().readTree(rawPayload);
+
+            String connectionId = payload.path("connectionId").asText();
+            String noteId = payload.path("noteId").asText("global");
+
+            if (connectionId.isBlank()) {
+                log.warn("WS disconnect skipped: connectionId is missing");
+                return ResponseEntity.ok("DISCONNECTED");
+            }
+
+            if (noteId.isBlank()) {
+                noteId = "global";
+            }
+
+            log.info("Removing WS connection. noteId={}, connectionId={}",
+                    noteId, connectionId);
+
+            collaborationService.removeConnection(noteId, connectionId);
+
+            log.info("WS disconnected successfully. noteId={}, connectionId={}",
+                    noteId, connectionId);
+
+            return ResponseEntity.ok("DISCONNECTED");
+
+        } catch (Exception ex) {
+            log.error("WS disconnect processing failed", ex);
+            throw new RuntimeException("Failed to process WS disconnect", ex);
+        }
     }
 
     @PostMapping(value = "/ws/send", consumes = "*/*")
