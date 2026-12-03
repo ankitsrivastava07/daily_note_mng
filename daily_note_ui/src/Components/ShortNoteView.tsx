@@ -119,7 +119,6 @@ const normalizePresignedItems = (payload: any, files: File[]): PresignedUploadIt
 function ShortNoteView() {
     const { id } = useParams();
     const navigate = useNavigate();
-    useNoteCollaboration(id ?? "", DEFAULT_USER_ID);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     const attachmentCountRef = useRef<number>(0);
 

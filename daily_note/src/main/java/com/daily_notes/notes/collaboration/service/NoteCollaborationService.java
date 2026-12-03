@@ -89,23 +89,54 @@ public class NoteCollaborationService {
                 .build());
     }
 
+
     private void broadcastToRoom(String noteId, String jsonPayload) {
-        QueryResponse response = dynamoDbClient.query(QueryRequest.builder()
-                .tableName(CollaborationConstants.TABLE_WS_CONNECTIONS)
-                .keyConditionExpression("noteId = :noteId")
-                .expressionAttributeValues(Map.of(":noteId", AttributeValue.builder().s(noteId).build()))
-                .build());
+
+        QueryResponse response = dynamoDbClient.query(
+                QueryRequest.builder()
+                        .tableName(CollaborationConstants.TABLE_WS_CONNECTIONS)
+                        .keyConditionExpression("noteId = :noteId")
+                        .expressionAttributeValues(Map.of(
+                                ":noteId",
+                                AttributeValue.builder().s(noteId).build()
+                        ))
+                        .build()
+        );
+
+        log.info("WS Broadcast started | noteId={} | connections={}",
+                noteId, response.count());
 
         for (Map<String, AttributeValue> row : response.items()) {
+
             String connectionId = row.get("connectionId").s();
+
             try {
-                wsClient.postToConnection(PostToConnectionRequest.builder()
-                        .connectionId(connectionId)
-                        .data(SdkBytes.fromString(jsonPayload, StandardCharsets.UTF_8))
-                        .build());
+                wsClient.postToConnection(
+                        PostToConnectionRequest.builder()
+                                .connectionId(connectionId)
+                                .data(SdkBytes.fromString(
+                                        jsonPayload,
+                                        StandardCharsets.UTF_8
+                                ))
+                                .build()
+                );
+
+                log.info("WS message delivered | noteId={} | connectionId={}",
+                        noteId, connectionId);
+
             } catch (GoneException ex) {
-                log.warn("Cleaning stale WS connection | noteId={} connectionId={}", noteId, connectionId);
+
+                log.warn("Stale WS connection | noteId={} | connectionId={}",
+                        noteId, connectionId);
+
                 removeConnection(noteId, connectionId);
+
+            } catch (Exception ex) {
+
+                log.error("WS broadcast failed | noteId={} | connectionId={}",
+                        noteId, connectionId, ex);
+
+                throw ex;
             }
         }
     }
@@ -142,14 +173,21 @@ public class NoteCollaborationService {
         }).toList();
     }
 
+
     public void registerConnection(String noteId, String connectionId) {
-        dynamoDbClient.putItem(PutItemRequest.builder()
-                .tableName(CollaborationConstants.TABLE_WS_CONNECTIONS)
-                .item(Map.of(
-                        "noteId", AttributeValue.builder().s(noteId).build(),
-                        "connectionId", AttributeValue.builder().s(connectionId).build()
-                ))
-                .build());
+
+        dynamoDbClient.putItem(
+                PutItemRequest.builder()
+                        .tableName(CollaborationConstants.TABLE_WS_CONNECTIONS)
+                        .item(Map.of(
+                                "noteId", AttributeValue.builder().s(noteId).build(),
+                                "connectionId", AttributeValue.builder().s(connectionId).build()
+                        ))
+                        .build()
+        );
+
+        log.info("WS connection registered | noteId={} | connectionId={}",
+                noteId, connectionId);
     }
 
     public void removeConnection(String noteId, String connectionId) {
