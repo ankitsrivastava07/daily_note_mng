@@ -38,3 +38,7 @@ spring:
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+app:
+  kafka:
+    topics:
+      note-chat: dnm.collaboration.note-chat.v1
