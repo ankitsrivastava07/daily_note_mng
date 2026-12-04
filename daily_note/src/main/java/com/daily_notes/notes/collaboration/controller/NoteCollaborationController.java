@@ -1,6 +1,5 @@
 package com.daily_notes.notes.collaboration.controller;
 
-import com.daily_notes.notes.collaboration.dto.AttachmentMetadataDto;
 import com.daily_notes.notes.collaboration.dto.NoteChatMessageDto;
 import com.daily_notes.notes.collaboration.kafka.producer.NoteChatEventProducer;
 import com.daily_notes.notes.collaboration.service.NoteCollaborationService;
@@ -16,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -51,7 +51,6 @@ public class NoteCollaborationController {
             long elapsed = System.currentTimeMillis() - startTime;
             log.info("[GET_HISTORY] Successfully fetched history | noteId={} messageCount={} elapsedMs={}",
                     noteId, history != null ? history.size() : 0, elapsed);
-            log.debug("[GET_HISTORY] History payload summary | noteId={} messages={}", noteId, history);
             return ResponseEntity.ok(history);
         } catch (Exception ex) {
             long elapsed = System.currentTimeMillis() - startTime;
@@ -62,109 +61,148 @@ public class NoteCollaborationController {
 
     @PostMapping(value = "/ws/connect", consumes = "*/*")
     public ResponseEntity<String> onConnect(
-            @RequestBody(required = false) String rawPayload) throws Exception {
+            @RequestParam(name = "noteId", required = false) String queryNoteId,
+            @RequestParam(name = "connectionId", required = false) String queryConnectionId,
+            @RequestHeader Map<String, String> headers,
+            @RequestBody(required = false) String rawPayload) {
 
-        log.info("WebSocket connect payload received: {}", rawPayload);
+        log.info("WebSocket connect received | queryNoteId={} queryConnId={} rawPayload={}",
+                queryNoteId, queryConnectionId, rawPayload);
 
-        if (rawPayload == null || rawPayload.isBlank()) {
-            log.error("WebSocket connect request body is empty");
-            return ResponseEntity.badRequest().body("Empty connect payload");
-        }
+        JsonNode payload = parseJsonSafe(rawPayload);
 
-        JsonNode payload = objectMapper.readTree(rawPayload);
+        String connectionId = firstNonBlank(
+                queryConnectionId,
+                headerIgnoreCase(headers, "x-amzn-connection-id"),
+                headerIgnoreCase(headers, "x-connection-id"),
+                payload != null ? payload.path("connectionId").asText("") : "",
+                payload != null ? payload.path("requestContext").path("connectionId").asText("") : ""
+        );
 
-        String connectionId =
-                payload.path("connectionId").asText("");
-
-        String noteId =
-                payload.path("noteId").asText("");
+        String noteId = firstNonBlank(
+                queryNoteId,
+                payload != null ? payload.path("noteId").asText("") : "",
+                payload != null ? payload.path("queryStringParameters").path("noteId").asText("") : ""
+        );
 
         if (connectionId.isBlank() || noteId.isBlank()) {
-            log.error("Invalid WebSocket connect payload: {}", rawPayload);
-            return ResponseEntity.badRequest()
-                    .body("Missing connectionId or noteId");
+            log.warn("Connect missing connectionId or noteId | connectionId={} noteId={}", connectionId, noteId);
+            // Agar API Gateway route mapping mein noteId query param nahi aa raha, toh 200 return karke
+            // connection drop na ho iska dhyaan rakhein, ya API Gateway integration mapping mein noteId pass karein.
+            if (!connectionId.isBlank()) {
+                collaborationService.registerConnection("DEFAULT", connectionId);
+                return ResponseEntity.ok("CONNECTED");
+            }
+            return ResponseEntity.badRequest().body("Missing connectionId or noteId");
         }
 
         collaborationService.registerConnection(noteId, connectionId);
-
-        log.info("WS connection registered | noteId={} | connectionId={}",
-                noteId, connectionId);
-
+        log.info("WS connection registered | noteId={} | connectionId={}", noteId, connectionId);
         return ResponseEntity.ok("CONNECTED");
     }
 
-
     @PostMapping(value = "/ws/disconnect", consumes = "*/*")
     public ResponseEntity<String> onDisconnect(
-            @RequestBody(required = false) String rawPayload) throws Exception {
+            @RequestParam(name = "noteId", required = false) String queryNoteId,
+            @RequestParam(name = "connectionId", required = false) String queryConnectionId,
+            @RequestHeader Map<String, String> headers,
+            @RequestBody(required = false) String rawPayload) {
 
-        log.info("WebSocket disconnect payload received: {}", rawPayload);
+        log.info("WebSocket disconnect received | queryNoteId={} queryConnId={} rawPayload={}",
+                queryNoteId, queryConnectionId, rawPayload);
 
-        if (rawPayload == null || rawPayload.isBlank()) {
-            log.warn("Empty disconnect payload received");
-            return ResponseEntity.ok("DISCONNECTED");
+        JsonNode payload = parseJsonSafe(rawPayload);
+
+        String connectionId = firstNonBlank(
+                queryConnectionId,
+                headerIgnoreCase(headers, "x-amzn-connection-id"),
+                headerIgnoreCase(headers, "x-connection-id"),
+                payload != null ? payload.path("connectionId").asText("") : "",
+                payload != null ? payload.path("requestContext").path("connectionId").asText("") : ""
+        );
+
+        String noteId = firstNonBlank(
+                queryNoteId,
+                payload != null ? payload.path("noteId").asText("") : ""
+        );
+
+        if (!connectionId.isBlank()) {
+            collaborationService.removeConnection(noteId, connectionId);
+            log.info("WS connection removed | noteId={} | connectionId={}", noteId, connectionId);
         }
-
-        JsonNode payload = objectMapper.readTree(rawPayload);
-
-        String connectionId =
-                payload.path("connectionId").asText("");
-
-        String noteId =
-                payload.path("noteId").asText("");
-
-        if (connectionId.isBlank() || noteId.isBlank()) {
-            log.warn("Invalid disconnect payload: {}", rawPayload);
-            return ResponseEntity.ok("DISCONNECTED");
-        }
-
-        collaborationService.removeConnection(noteId, connectionId);
-
-        log.info("WS connection removed | noteId={} | connectionId={}",
-                noteId, connectionId);
 
         return ResponseEntity.ok("DISCONNECTED");
     }
 
     @PostMapping(value = "/ws/send", consumes = "*/*")
     public ResponseEntity<String> onSendMessage(
-            @RequestBody String rawPayload) throws Exception {
+            @RequestHeader Map<String, String> headers,
+            @RequestBody(required = false) String rawPayload) throws Exception {
 
         log.info("[WS_SEND] Request received");
 
-        JsonNode payload = objectMapper.readTree(rawPayload);
-
-        JsonNode body = payload.has("body")
-                ? payload.path("body")
-                : payload;
-
-        String noteId = body.path("noteId").asText("");
-        String senderId = body.path("senderId").asText("");
-        String message = body.path("message").asText("");
-
-        log.info("[WS_SEND] Parsed request | noteId={} senderId={} messageLength={}",
-                noteId, senderId, message.length());
-
-        if (noteId.isBlank() || senderId.isBlank()) {
-            log.warn("[WS_SEND] Validation failed | noteId={} senderId={}",
-                    noteId, senderId);
-
-            return ResponseEntity.badRequest()
-                    .body("Missing noteId or senderId");
+        if (rawPayload == null || rawPayload.isBlank()) {
+            return ResponseEntity.badRequest().body("Empty send payload");
         }
 
-        NoteChatMessageDto event = objectMapper.treeToValue(
-                body,
-                NoteChatMessageDto.class
+        JsonNode payload = objectMapper.readTree(rawPayload);
+        JsonNode body = payload.has("body") && payload.get("body").isObject()
+                ? payload.get("body")
+                : payload;
+
+        ObjectNode msgNode = body.isObject()
+                ? ((ObjectNode) body).deepCopy()
+                : objectMapper.createObjectNode();
+
+        String connectionId = firstNonBlank(
+                headerIgnoreCase(headers, "x-amzn-connection-id"),
+                headerIgnoreCase(headers, "x-connection-id"),
+                payload.path("connectionId").asText(""),
+                payload.path("requestContext").path("connectionId").asText(""),
+                msgNode.path("connectionId").asText("")
         );
 
-        log.info("[WS_SEND] Publishing chat event to Kafka | noteId={} senderId={}",
-                noteId, senderId);
+        String noteId = firstNonBlank(
+                msgNode.path("noteId").asText(""),
+                payload.path("noteId").asText("")
+        );
 
+        String senderId = firstNonBlank(
+                msgNode.path("senderId").asText(""),
+                msgNode.path("userId").asText(""),
+                payload.path("senderId").asText(""),
+                !connectionId.isBlank() ? connectionId : ""
+        );
+
+        String message = firstNonBlank(
+                msgNode.path("message").asText(""),
+                msgNode.path("content").asText("")
+        );
+
+        log.info("[WS_SEND] Parsed request | noteId={} senderId={} connectionId={} messageLength={}",
+                noteId, senderId, connectionId, message.length());
+
+        if (noteId.isBlank() || senderId.isBlank() || message.isBlank()) {
+            log.warn("[WS_SEND] Validation failed | noteId={} senderId={} messageBlank={}",
+                    noteId, senderId, message.isBlank());
+            return ResponseEntity.badRequest().body("Missing noteId, senderId, or message");
+        }
+
+        msgNode.put("noteId", noteId);
+        msgNode.put("senderId", senderId);
+        msgNode.put("message", message);
+        if (!msgNode.hasNonNull("id") && !msgNode.hasNonNull("messageId")) {
+            msgNode.put("id", UUID.randomUUID().toString());
+        }
+        if (!msgNode.hasNonNull("timestamp") && !msgNode.hasNonNull("createdAt")) {
+            msgNode.put("timestamp", Instant.now().toString());
+        }
+
+        NoteChatMessageDto event = objectMapper.treeToValue(msgNode, NoteChatMessageDto.class);
+
+        log.info("[WS_SEND] Publishing chat event to Kafka | noteId={} senderId={}", noteId, senderId);
         eventProducer.publishChatEvent(event);
-
-        log.info("[WS_SEND] Chat event published successfully | noteId={} senderId={}",
-                noteId, senderId);
+        log.info("[WS_SEND] Chat event published successfully | noteId={} senderId={}", noteId, senderId);
 
         return ResponseEntity.ok("SENT");
     }
@@ -173,7 +211,6 @@ public class NoteCollaborationController {
     public ResponseEntity<String> onKafkaEvent(@RequestBody JsonNode kafkaEvent) {
         long startTime = System.currentTimeMillis();
         log.info("[KAFKA_EVENT] Batch event request received");
-        log.debug("[KAFKA_EVENT] Raw Kafka event JSON={}", kafkaEvent);
 
         try {
             JsonNode records = kafkaEvent.path("records");
@@ -191,33 +228,19 @@ public class NoteCollaborationController {
                 int countInPartition = partitionRecords.isArray() ? partitionRecords.size() : 0;
                 totalRecords[0] += countInPartition;
 
-                log.info("[KAFKA_EVENT] Processing topic/partition | key={} recordCount={}",
-                        topicPartition, countInPartition);
-
                 int idx = 0;
                 for (JsonNode record : partitionRecords) {
                     idx++;
                     String base64Value = record.path("value").asText("");
-                    log.debug("[KAFKA_EVENT] Decoding record | key={} index={} base64Length={}",
-                            topicPartition, idx, base64Value.length());
-
                     try {
                         byte[] decodedBytes = Base64.getDecoder().decode(base64Value);
                         String decodedJson = new String(decodedBytes, StandardCharsets.UTF_8);
 
-                        log.debug("[KAFKA_EVENT] Decoded record JSON | key={} index={} payload={}",
-                                topicPartition, idx, decodedJson);
-                        log.info("[KAFKA_EVENT] Broadcasting decoded event | key={} index={}",
-                                topicPartition, idx);
-
                         collaborationService.processAndBroadcast(decodedJson);
                         processedRecords[0]++;
-
-                        log.debug("[KAFKA_EVENT] Successfully processed record | key={} index={}",
-                                topicPartition, idx);
                     } catch (Exception recordEx) {
-                        log.error("[KAFKA_EVENT] Failed processing record | key={} index={} base64Value={}",
-                                topicPartition, idx, base64Value, recordEx);
+                        log.error("[KAFKA_EVENT] Failed processing record | key={} index={}",
+                                topicPartition, idx, recordEx);
                         throw recordEx;
                     }
                 }
@@ -233,5 +256,41 @@ public class NoteCollaborationController {
             log.error("[KAFKA_EVENT] Failed to process Kafka event batch | elapsedMs={}", elapsed, ex);
             throw ex;
         }
+    }
+
+    private JsonNode parseJsonSafe(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return objectMapper.readTree(raw);
+        } catch (Exception e) {
+            log.warn("Could not parse raw payload as JSON: {}", raw);
+            return null;
+        }
+    }
+
+    private String headerIgnoreCase(Map<String, String> headers, String targetKey) {
+        if (headers == null || headers.isEmpty()) {
+            return "";
+        }
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(targetKey)) {
+                return entry.getValue() != null ? entry.getValue().trim() : "";
+            }
+        }
+        return "";
+    }
+
+    private String firstNonBlank(String... values) {
+        if (values == null) {
+            return "";
+        }
+        for (String v : values) {
+            if (v != null && !v.isBlank()) {
+                return v.trim();
+            }
+        }
+        return "";
     }
 }

@@ -1,3 +1,4 @@
+/*
 package com.daily_notes.notes.collaboration.controller;
 
 import com.daily_notes.notes.collaboration.dto.ChatAttachmentDto;
@@ -27,14 +28,18 @@ public class ChatController {
             @PathVariable String referenceId) {
 
         log.info("Received attachment fetch request. referenceId={}",
-                referenceId);
+                referenceId);*/
+/**//*
+
 
         try {
             ChatAttachmentDto attachment =
                     chatS3Service.getAttachment(referenceId);
 
             log.info("Attachment fetched successfully. referenceId={}",
-                    referenceId);
+                    referenceId);*/
+/**//*
+
 
             return ResponseEntity.ok(attachment);
 
@@ -47,3 +52,4 @@ public class ChatController {
         }
     }
 }
+*/
