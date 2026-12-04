@@ -6,6 +6,7 @@ import com.daily_notes.notes.collaboration.kafka.producer.NoteChatEventProducer;
 import com.daily_notes.notes.collaboration.service.NoteCollaborationService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
@@ -60,169 +61,112 @@ public class NoteCollaborationController {
     }
 
     @PostMapping(value = "/ws/connect", consumes = "*/*")
-    public ResponseEntity<String> onConnect(@RequestBody String rawPayload) throws Exception {
-        long startTime = System.currentTimeMillis();
-        log.info("[WS_CONNECT] Request received | payloadLength={}",
-                rawPayload != null ? rawPayload.length() : 0);
-        log.debug("[WS_CONNECT] Raw payload={}", rawPayload);
+    public ResponseEntity<String> onConnect(
+            @RequestBody(required = false) String rawPayload) throws Exception {
 
-        try {
-            JsonNode payload = objectMapper.readTree(rawPayload);
-            String connectionId = payload.path("connectionId").asText("");
-            String rawNoteId = payload.path("noteId").asText("global");
-            String noteId = rawNoteId.isBlank() ? "global" : rawNoteId;
+        log.info("WebSocket connect payload received: {}", rawPayload);
 
-            if (connectionId.isBlank()) {
-                log.warn("[WS_CONNECT] connectionId is missing or blank in payload | rawNoteId={} resolvedNoteId={}",
-                        rawNoteId, noteId);
-            }
-            if (rawNoteId.isBlank()) {
-                log.debug("[WS_CONNECT] noteId was blank, defaulting to 'global'");
-            }
-
-            log.info("[WS_CONNECT] Registering connection | noteId={} connectionId={}", noteId, connectionId);
-            collaborationService.registerConnection(noteId, connectionId);
-
-            long elapsed = System.currentTimeMillis() - startTime;
-            log.info("[WS_CONNECT] WS Connected successfully | noteId={} connectionId={} elapsedMs={}",
-                    noteId, connectionId, elapsed);
-            return ResponseEntity.ok("CONNECTED");
-        } catch (Exception ex) {
-            long elapsed = System.currentTimeMillis() - startTime;
-            log.error("[WS_CONNECT] Failed to process WS connect | elapsedMs={} rawPayload={}",
-                    elapsed, rawPayload, ex);
-            throw ex;
+        if (rawPayload == null || rawPayload.isBlank()) {
+            log.error("WebSocket connect request body is empty");
+            return ResponseEntity.badRequest().body("Empty connect payload");
         }
+
+        JsonNode payload = objectMapper.readTree(rawPayload);
+
+        String connectionId =
+                payload.path("connectionId").asText("");
+
+        String noteId =
+                payload.path("noteId").asText("");
+
+        if (connectionId.isBlank() || noteId.isBlank()) {
+            log.error("Invalid WebSocket connect payload: {}", rawPayload);
+            return ResponseEntity.badRequest()
+                    .body("Missing connectionId or noteId");
+        }
+
+        collaborationService.registerConnection(noteId, connectionId);
+
+        log.info("WS connection registered | noteId={} | connectionId={}",
+                noteId, connectionId);
+
+        return ResponseEntity.ok("CONNECTED");
     }
+
 
     @PostMapping(value = "/ws/disconnect", consumes = "*/*")
     public ResponseEntity<String> onDisconnect(
-            @RequestBody(required = false) String rawPayload) {
-        long startTime = System.currentTimeMillis();
-        boolean payloadPresent = rawPayload != null && !rawPayload.isBlank();
+            @RequestBody(required = false) String rawPayload) throws Exception {
 
-        log.info("[WS_DISCONNECT] Request received | payloadPresent={} payloadLength={}",
-                payloadPresent, rawPayload != null ? rawPayload.length() : 0);
-        log.debug("[WS_DISCONNECT] Raw payload={}", rawPayload);
+        log.info("WebSocket disconnect payload received: {}", rawPayload);
 
-        try {
-            if (!payloadPresent) {
-                log.warn("[WS_DISCONNECT] Received empty or null payload; returning DISCONNECTED");
-                return ResponseEntity.ok("DISCONNECTED");
-            }
-
-            JsonNode payload = objectMapper.readTree(rawPayload);
-            String connectionId = payload.path("connectionId").asText("");
-            String rawNoteId = payload.path("noteId").asText("global");
-            String noteId = rawNoteId.isBlank() ? "global" : rawNoteId;
-
-            log.debug("[WS_DISCONNECT] Parsed fields | rawNoteId={} resolvedNoteId={} connectionId={}",
-                    rawNoteId, noteId, connectionId);
-
-            if (connectionId.isBlank()) {
-                log.warn("[WS_DISCONNECT] Skipped removal: connectionId is missing or blank | noteId={}", noteId);
-                return ResponseEntity.ok("DISCONNECTED");
-            }
-
-            if (rawNoteId.isBlank()) {
-                log.debug("[WS_DISCONNECT] noteId was blank, defaulting to 'global' | connectionId={}", connectionId);
-            }
-
-            log.info("[WS_DISCONNECT] Removing WS connection | noteId={} connectionId={}", noteId, connectionId);
-            collaborationService.removeConnection(noteId, connectionId);
-
-            long elapsed = System.currentTimeMillis() - startTime;
-            log.info("[WS_DISCONNECT] WS disconnected successfully | noteId={} connectionId={} elapsedMs={}",
-                    noteId, connectionId, elapsed);
-
+        if (rawPayload == null || rawPayload.isBlank()) {
+            log.warn("Empty disconnect payload received");
             return ResponseEntity.ok("DISCONNECTED");
-
-        } catch (Exception ex) {
-            long elapsed = System.currentTimeMillis() - startTime;
-            log.error("[WS_DISCONNECT] WS disconnect processing failed | elapsedMs={} rawPayload={}",
-                    elapsed, rawPayload, ex);
-            throw new RuntimeException("Failed to process WS disconnect", ex);
         }
+
+        JsonNode payload = objectMapper.readTree(rawPayload);
+
+        String connectionId =
+                payload.path("connectionId").asText("");
+
+        String noteId =
+                payload.path("noteId").asText("");
+
+        if (connectionId.isBlank() || noteId.isBlank()) {
+            log.warn("Invalid disconnect payload: {}", rawPayload);
+            return ResponseEntity.ok("DISCONNECTED");
+        }
+
+        collaborationService.removeConnection(noteId, connectionId);
+
+        log.info("WS connection removed | noteId={} | connectionId={}",
+                noteId, connectionId);
+
+        return ResponseEntity.ok("DISCONNECTED");
     }
 
     @PostMapping(value = "/ws/send", consumes = "*/*")
-    public ResponseEntity<String> onSendMessage(@RequestBody String rawPayload) throws Exception {
-        long startTime = System.currentTimeMillis();
-        log.info("[WS_SEND] Request received | payloadLength={}",
-                rawPayload != null ? rawPayload.length() : 0);
-        log.debug("[WS_SEND] Raw payload={}", rawPayload);
+    public ResponseEntity<String> onSendMessage(
+            @RequestBody String rawPayload) throws Exception {
 
-        try {
-            JsonNode payload = objectMapper.readTree(rawPayload);
-            JsonNode body = payload.path("body");
+        log.info("[WS_SEND] Request received");
 
-            String noteId = body.path("noteId").asText(payload.path("noteId").asText("global"));
-            if (noteId == null || noteId.isBlank()) {
-                log.warn("[WS_SEND] Resolved noteId is blank, falling back to 'global'");
-                noteId = "global";
-            }
+        JsonNode payload = objectMapper.readTree(rawPayload);
 
-            String senderId = body.path("senderId").asText("ankit0397");
-            String messageText = body.path("message").asText("");
+        JsonNode body = payload.has("body")
+                ? payload.path("body")
+                : payload;
 
-            log.debug("[WS_SEND] Extracted message metadata | noteId={} senderId={} messageLength={} hasBodyNode={}",
-                    noteId, senderId, messageText.length(), !body.isMissingNode());
+        String noteId = body.path("noteId").asText("");
+        String senderId = body.path("senderId").asText("");
+        String message = body.path("message").asText("");
 
-            AttachmentMetadataDto attachment = null;
-            if (body.has("attachment") && !body.get("attachment").isNull()) {
-                JsonNode att = body.get("attachment");
-                String fileName = att.path("fileName").asText("");
-                String objectKey = att.path("objectKey").asText("");
-                String contentType = att.path("contentType").asText("");
-                Long fileSizeBytes = att.has("fileSizeBytes") && !att.get("fileSizeBytes").isNull()
-                        ? att.get("fileSizeBytes").asLong()
-                        : null;
+        log.info("[WS_SEND] Parsed request | noteId={} senderId={} messageLength={}",
+                noteId, senderId, message.length());
 
-                attachment = new AttachmentMetadataDto(
-                        fileName,
-                        objectKey,
-                        contentType,
-                        fileSizeBytes,
-                        null
-                );
+        if (noteId.isBlank() || senderId.isBlank()) {
+            log.warn("[WS_SEND] Validation failed | noteId={} senderId={}",
+                    noteId, senderId);
 
-                log.info("[WS_SEND] Attachment parsed | noteId={} senderId={} fileName={} objectKey={} contentType={} fileSizeBytes={}",
-                        noteId, senderId, fileName, objectKey, contentType, fileSizeBytes);
-            } else {
-                log.debug("[WS_SEND] No attachment present in message | noteId={} senderId={}", noteId, senderId);
-            }
-
-            String eventId = UUID.randomUUID().toString();
-            String messageId = UUID.randomUUID().toString();
-            String timestamp = String.valueOf(Instant.now().toEpochMilli());
-
-            NoteChatMessageDto eventDto = new NoteChatMessageDto(
-                    eventId,
-                    messageId,
-                    noteId,
-                    senderId,
-                    messageText,
-                    attachment,
-                    timestamp
-            );
-
-            log.info("[WS_SEND] Publishing chat event to Kafka | eventId={} messageId={} noteId={} senderId={} hasAttachment={}",
-                    eventId, messageId, noteId, senderId, attachment != null);
-            log.debug("[WS_SEND] Event DTO details | eventDto={}", eventDto);
-
-            eventProducer.publishChatEvent(eventDto);
-
-            long elapsed = System.currentTimeMillis() - startTime;
-            log.info("[WS_SEND] Chat event published successfully | eventId={} messageId={} noteId={} elapsedMs={}",
-                    eventId, messageId, noteId, elapsed);
-
-            return ResponseEntity.ok("SENT");
-        } catch (Exception ex) {
-            long elapsed = System.currentTimeMillis() - startTime;
-            log.error("[WS_SEND] Failed to process/publish send message | elapsedMs={} rawPayload={}",
-                    elapsed, rawPayload, ex);
-            throw ex;
+            return ResponseEntity.badRequest()
+                    .body("Missing noteId or senderId");
         }
+
+        NoteChatMessageDto event = objectMapper.treeToValue(
+                body,
+                NoteChatMessageDto.class
+        );
+
+        log.info("[WS_SEND] Publishing chat event to Kafka | noteId={} senderId={}",
+                noteId, senderId);
+
+        eventProducer.publishChatEvent(event);
+
+        log.info("[WS_SEND] Chat event published successfully | noteId={} senderId={}",
+                noteId, senderId);
+
+        return ResponseEntity.ok("SENT");
     }
 
     @PostMapping("/events/kafka")
