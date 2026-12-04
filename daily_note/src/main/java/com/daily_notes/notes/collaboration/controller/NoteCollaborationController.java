@@ -21,7 +21,6 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1/collaboration")
 public class NoteCollaborationController {
-
     private static final Logger log = LoggerFactory.getLogger(NoteCollaborationController.class);
 
     private final NoteCollaborationService collaborationService;
@@ -68,6 +67,15 @@ public class NoteCollaborationController {
 
         log.info("WebSocket connect received | queryNoteId={} queryConnId={} rawPayload={}",
                 queryNoteId, queryConnectionId, rawPayload);
+
+        if (queryConnectionId.isBlank() || queryNoteId.isBlank()) {
+            log.warn("Connect missing IDs | connectionId={} noteId={}", queryConnectionId, queryNoteId);
+            if (!queryConnectionId.isBlank()) {
+                collaborationService
+                        .registerConnection(queryNoteId.isBlank() ? "DEFAULT" : queryNoteId, queryConnectionId);
+            }
+            return ResponseEntity.ok("CONNECTED");
+        }
 
         JsonNode payload = parseJsonSafe(rawPayload);
 

@@ -71,16 +71,28 @@ public class NoteCollaborationService {
 
     private void persistMessage(NoteChatMessageDto event) throws Exception {
         Map<String, AttributeValue> item = new HashMap<>();
-        item.put("noteId", AttributeValue.builder().s(event.noteId()).build());
-        item.put("timestamp", AttributeValue.builder().s(event.createdAtEpochMs()).build());
-        item.put("eventId", AttributeValue.builder().s(event.eventId()).build());
-        item.put("senderId", AttributeValue.builder().s(event.senderId()).build());
-        item.put("message", AttributeValue.builder().s(event.message() != null ? event.message() : "").build());
+        putIfNotBlank(item, "noteId", event.noteId());
+        putIfNotBlank(item, "eventId", event.eventId());
+        putIfNotBlank(item, "senderId", event.senderId());
+        putIfNotBlank(item, "message", event.message());
+
+        if (event.createdAtEpochMs() != null) {
+            String ts = String.valueOf(event.createdAtEpochMs());
+            if (!ts.isBlank()) {
+                item.put("timestamp", AttributeValue.builder().s(ts).build());
+            }
+        }
 
         if (event.attachment() != null) {
-            item.put("attachment", AttributeValue.builder()
-                    .s(objectMapper.writeValueAsString(event.attachment()))
-                    .build());
+            String attachmentJson = objectMapper.writeValueAsString(event.attachment());
+            if (attachmentJson != null && !attachmentJson.isBlank()) {
+                item.put("attachment", AttributeValue.builder().s(attachmentJson).build());
+            }
+        }
+
+        if (item.isEmpty()) {
+            log.warn("Skipping empty DynamoDB chat item for event={}", event);
+            return;
         }
 
         dynamoDbClient.putItem(PutItemRequest.builder()
@@ -89,6 +101,11 @@ public class NoteCollaborationService {
                 .build());
     }
 
+    private void putIfNotBlank(Map<String, AttributeValue> item, String key, String value) {
+        if (value != null && !value.isBlank()) {
+            item.put(key, AttributeValue.builder().s(value).build());
+        }
+    }
 
     private void broadcastToRoom(String noteId, String jsonPayload) {
 
