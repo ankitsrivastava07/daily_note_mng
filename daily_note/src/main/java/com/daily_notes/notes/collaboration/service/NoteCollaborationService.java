@@ -82,12 +82,6 @@ public class NoteCollaborationService {
                 : String.valueOf(event.createdAtEpochMs());
 
         item.put("timestamp", AttributeValue.builder().s(timestamp).build());
-        if (event.attachment() != null) {
-            String attachmentJson = objectMapper.writeValueAsString(event.attachment());
-            if (attachmentJson != null && !attachmentJson.isBlank()) {
-                item.put("attachment", AttributeValue.builder().s(attachmentJson).build());
-            }
-        }
 
         if (item.isEmpty()) {
             log.warn("Skipping empty DynamoDB chat item for event={}", event);
