@@ -21,6 +21,7 @@ import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignReques
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -76,13 +77,11 @@ public class NoteCollaborationService {
         putIfNotBlank(item, "senderId", event.senderId());
         putIfNotBlank(item, "message", event.message());
 
-        if (event.createdAtEpochMs() != null) {
-            String ts = String.valueOf(event.createdAtEpochMs());
-            if (!ts.isBlank()) {
-                item.put("timestamp", AttributeValue.builder().s(ts).build());
-            }
-        }
+        String timestamp = (event.createdAtEpochMs() == null || String.valueOf(event.createdAtEpochMs()).isBlank())
+                ? String.valueOf(Instant.now().toEpochMilli())
+                : String.valueOf(event.createdAtEpochMs());
 
+        item.put("timestamp", AttributeValue.builder().s(timestamp).build());
         if (event.attachment() != null) {
             String attachmentJson = objectMapper.writeValueAsString(event.attachment());
             if (attachmentJson != null && !attachmentJson.isBlank()) {
