@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.services.apigatewaymanagementapi.ApiGatewayManagementApiClient;
+import software.amazon.awssdk.services.apigatewaymanagementapi.model.ApiGatewayManagementApiException;
 import software.amazon.awssdk.services.apigatewaymanagementapi.model.GoneException;
 import software.amazon.awssdk.services.apigatewaymanagementapi.model.PostToConnectionRequest;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
@@ -19,7 +20,6 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
@@ -61,9 +61,7 @@ public class NoteCollaborationService {
                 outboundEvent = event.withAttachment(event.attachment().withDownloadUrl(signedUrl));
             }
 
-            String broadcastJson = objectMapper.writeValueAsString(outboundEvent);
-            broadcastToRoom(event.noteId(), broadcastJson);
-
+            broadcastToRoom(outboundEvent.noteId(), outboundEvent, null);
         } catch (Exception ex) {
             log.error("Failed to process Kafka collaboration event", ex);
             throw new CollaborationServiceException("EVENT_CONSUME_ERROR", "Failed to process chat message", ex);
@@ -77,11 +75,15 @@ public class NoteCollaborationService {
         putIfNotBlank(item, "senderId", event.senderId());
         putIfNotBlank(item, "message", event.message());
 
-        String timestamp = (event.createdAtEpochMs() == null || String.valueOf(event.createdAtEpochMs()).isBlank())
+        String timestamp = (event.createdAtEpochMs() == null || event.createdAtEpochMs().isBlank())
                 ? String.valueOf(Instant.now().toEpochMilli())
-                : String.valueOf(event.createdAtEpochMs());
-
+                : event.createdAtEpochMs();
         item.put("timestamp", AttributeValue.builder().s(timestamp).build());
+
+        if (event.attachment() != null) {
+            String attachmentJson = objectMapper.writeValueAsString(event.attachment());
+            putIfNotBlank(item, "attachment", attachmentJson);
+        }
 
         if (item.isEmpty()) {
             log.warn("Skipping empty DynamoDB chat item for event={}", event);
@@ -100,54 +102,94 @@ public class NoteCollaborationService {
         }
     }
 
-    private void broadcastToRoom(String noteId, String jsonPayload) {
+    private List<String> getActiveConnectionIds(String noteId) {
+        QueryResponse response = dynamoDbClient.query(QueryRequest.builder()
+                .tableName(CollaborationConstants.TABLE_WS_CONNECTIONS)
+                .keyConditionExpression("noteId = :noteId")
+                .expressionAttributeValues(Map.of(
+                        ":noteId", AttributeValue.builder().s(noteId).build()
+                ))
+                .build());
 
-        QueryResponse response = dynamoDbClient.query(
-                QueryRequest.builder()
-                        .tableName(CollaborationConstants.TABLE_WS_CONNECTIONS)
-                        .keyConditionExpression("noteId = :noteId")
-                        .expressionAttributeValues(Map.of(
-                                ":noteId",
-                                AttributeValue.builder().s(noteId).build()
-                        ))
-                        .build()
-        );
+        return response.items().stream()
+                .map(item -> item.get("connectionId"))
+                .filter(av -> av != null && av.s() != null && !av.s().isBlank())
+                .map(AttributeValue::s)
+                .toList();
+    }
 
-        log.info("WS Broadcast started | noteId={} | connections={}",
-                noteId, response.count());
+    private void broadcastToRoom(String noteId, NoteChatMessageDto event, String excludeConnectionId) {
+        List<String> connectionIds = getActiveConnectionIds(noteId);
+        if (connectionIds.isEmpty()) {
+            log.info("No active WS connections for noteId={}", noteId);
+            return;
+        }
 
-        for (Map<String, AttributeValue> row : response.items()) {
+        log.info("WS Broadcast started | noteId={} | connections={}", noteId, connectionIds.size());
 
-            String connectionId = row.get("connectionId").s();
+        String payload;
+        try {
+            payload = objectMapper.writeValueAsString(event);
+        } catch (Exception ex) {
+            log.error("Failed to serialize WS broadcast payload | noteId={}", noteId, ex);
+            throw new CollaborationServiceException("BROADCAST_SERIALIZE_ERROR",
+                    "Failed to serialize chat broadcast payload", ex);
+        }
+
+        SdkBytes payloadBytes = SdkBytes.fromUtf8String(payload);
+
+        for (String connectionId : connectionIds) {
+            if (connectionId.isBlank()) {
+                continue;
+            }
+            if (excludeConnectionId != null && !excludeConnectionId.isBlank() && connectionId.equals(excludeConnectionId)) {
+                continue;
+            }
 
             try {
-                wsClient.postToConnection(
-                        PostToConnectionRequest.builder()
-                                .connectionId(connectionId)
-                                .data(SdkBytes.fromString(
-                                        jsonPayload,
-                                        StandardCharsets.UTF_8
-                                ))
-                                .build()
-                );
+                wsClient.postToConnection(PostToConnectionRequest.builder()
+                        .connectionId(connectionId)
+                        .data(payloadBytes)
+                        .build());
 
-                log.info("WS message delivered | noteId={} | connectionId={}",
-                        noteId, connectionId);
-
+                log.debug("WS message sent | noteId={} | connectionId={}", noteId, connectionId);
             } catch (GoneException ex) {
-
-                log.warn("Stale WS connection | noteId={} | connectionId={}",
-                        noteId, connectionId);
-
-                removeConnection(noteId, connectionId);
-
+                log.warn("Removing gone WS connection (410) | noteId={} | connectionId={}", noteId, connectionId);
+                cleanupStaleConnection(noteId, connectionId);
+            } catch (ApiGatewayManagementApiException ex) {
+                if (isStaleOrInvalidConnection(ex)) {
+                    log.warn("Removing invalid/stale WS connection | noteId={} | connectionId={} | status={} | reason={}",
+                            noteId, connectionId, ex.statusCode(), ex.getMessage());
+                    cleanupStaleConnection(noteId, connectionId);
+                } else {
+                    log.error("WS broadcast failed | noteId={} | connectionId={}", noteId, connectionId, ex);
+                    throw new CollaborationServiceException("BROADCAST_SERIALIZE_ERROR",
+                            "Failed to serialize chat broadcast payload", ex);
+                }
             } catch (Exception ex) {
-
-                log.error("WS broadcast failed | noteId={} | connectionId={}",
-                        noteId, connectionId, ex);
-
-                throw ex;
+                log.error("Unexpected WS broadcast error | noteId={} | connectionId={}", noteId, connectionId, ex);
+                throw new CollaborationServiceException("BROADCAST_SERIALIZE_ERROR",
+                        "Failed to serialize chat broadcast payload", ex);
             }
+        }
+    }
+
+    private boolean isStaleOrInvalidConnection(ApiGatewayManagementApiException ex) {
+        if (ex.statusCode() == 410) {
+            return true;
+        }
+        String errorCode = (ex.awsErrorDetails() != null) ? ex.awsErrorDetails().errorCode() : null;
+        String message = ex.getMessage();
+        return "GoneException".equalsIgnoreCase(errorCode)
+                || "Invalid connectionId".equalsIgnoreCase(errorCode)
+                || (message != null && (message.contains("Invalid connectionId") || message.contains("Gone")));
+    }
+
+    private void cleanupStaleConnection(String noteId, String connectionId) {
+        try {
+            removeConnection(noteId, connectionId);
+        } catch (Exception ex) {
+            log.warn("Failed to cleanup stale connection | noteId={} | connectionId={}", noteId, connectionId, ex);
         }
     }
 
@@ -183,9 +225,7 @@ public class NoteCollaborationService {
         }).toList();
     }
 
-
     public void registerConnection(String noteId, String connectionId) {
-
         dynamoDbClient.putItem(
                 PutItemRequest.builder()
                         .tableName(CollaborationConstants.TABLE_WS_CONNECTIONS)
