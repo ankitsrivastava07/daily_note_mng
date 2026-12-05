@@ -1,4 +1,4 @@
-package com.daily_notes.notes.collaboration.kafka.producer;
+package com.daily_notes.notes.collaboration.kafka.listener;
 
 import com.daily_notes.notes.collaboration.dto.NoteChatMessageDto;
 import com.daily_notes.notes.collaboration.service.NoteCollaborationService;

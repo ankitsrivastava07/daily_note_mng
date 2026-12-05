@@ -8,20 +8,19 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.core.SdkBytes;
 import software.amazon.awssdk.services.apigatewaymanagementapi.ApiGatewayManagementApiClient;
+import software.amazon.awssdk.services.apigatewaymanagementapi.model.ApiGatewayManagementApiException;
 import software.amazon.awssdk.services.apigatewaymanagementapi.model.GoneException;
 import software.amazon.awssdk.services.apigatewaymanagementapi.model.PostToConnectionRequest;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
-import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
-import software.amazon.awssdk.services.dynamodb.model.DeleteItemRequest;
-import software.amazon.awssdk.services.dynamodb.model.PutItemRequest;
-import software.amazon.awssdk.services.dynamodb.model.ScanRequest;
-import software.amazon.awssdk.services.dynamodb.model.ScanResponse;
+import software.amazon.awssdk.services.dynamodb.model.*;
 
 import java.net.URI;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 public class NoteCollaborationService {
@@ -71,29 +70,39 @@ public class NoteCollaborationService {
 
     public void persistMessage(NoteChatMessageDto event) {
         long ts = event.getTimestamp() != null ? event.getTimestamp() : Instant.now().toEpochMilli();
+        String noteId = safeString(event.getNoteId());
+        String senderId = safeString(event.getSenderId());
+        String message = safeString(event.getMessage());
+
         Map<String, AttributeValue> item = new HashMap<>();
-        item.put("noteId", AttributeValue.builder().s(event.getNoteId()).build());
+        item.put("noteId", AttributeValue.builder().s(noteId).build());
         item.put("timestamp", AttributeValue.builder().s(String.valueOf(ts)).build());
-        item.put("senderId", AttributeValue.builder().s(event.getSenderId()).build());
-        item.put("message", AttributeValue.builder().s(event.getMessage()).build());
+        item.put("senderId", AttributeValue.builder().s(senderId).build());
+        item.put("message", AttributeValue.builder().s(message).build());
 
         dynamoDbClient.putItem(PutItemRequest.builder()
                 .tableName(messagesTable)
                 .item(item)
                 .build());
 
-        log.info("Persisted note chat message in DynamoDB | table={} noteId={} timestamp={}",
-                messagesTable, event.getNoteId(), ts);
+        log.info("Persisted note chat message in DynamoDB | table={} noteId={} senderId={} timestamp={}",
+                messagesTable, noteId, senderId, ts);
+    }
+
+    private String safeString(String value) {
+        return value != null ? value : "";
     }
 
     public void broadcastToNote(NoteChatMessageDto event) {
-        ScanResponse scan = dynamoDbClient.scan(ScanRequest.builder()
-                .tableName(connectionsTable)
-                .filterExpression("noteId = :nid")
-                .expressionAttributeValues(Map.of(
-                        ":nid", AttributeValue.builder().s(event.getNoteId()).build()
-                ))
-                .build());
+        ScanResponse scan = dynamoDbClient.scan(
+                ScanRequest.builder()
+                        .tableName(connectionsTable)
+                        .filterExpression("noteId = :nid")
+                        .expressionAttributeValues(Map.of(
+                                ":nid", AttributeValue.builder().s(event.getNoteId()).build()
+                        ))
+                        .build()
+        );
 
         List<Map<String, AttributeValue>> items = scan.items();
         if (items == null || items.isEmpty()) {
@@ -123,13 +132,75 @@ public class NoteCollaborationService {
                 } catch (GoneException e) {
                     log.warn("Stale WS connection (410 Gone), deleting connectionId={}", connId);
                     removeConnection(connId);
-                } catch (Exception e) {
-                    log.error("Failed to push WS message to connectionId={}", connId, e);
+                } catch (ApiGatewayManagementApiException ex) {
+                    log.error("Failed to push WS message to connectionId={}", connId, ex);
                 }
             }
         } catch (Exception e) {
             log.error("Broadcast error for noteId={}", event.getNoteId(), e);
         }
+    }
+
+    public List<NoteChatMessageDto> getChatMessages(String noteId, int limit) {
+        if (noteId == null || noteId.isBlank()) {
+            throw new IllegalArgumentException("noteId cannot be blank");
+        }
+
+        int safeLimit = Math.max(1, Math.min(limit, 100));
+
+        QueryRequest queryRequest = QueryRequest.builder()
+                .tableName(messagesTable)
+                .keyConditionExpression("noteId = :noteId")
+                .expressionAttributeValues(Map.of(
+                        ":noteId", AttributeValue.builder()
+                                .s(noteId)
+                                .build()
+                ))
+                .scanIndexForward(false)
+                .limit(safeLimit)
+                .build();
+
+        QueryResponse response = dynamoDbClient.query(queryRequest);
+
+        return response.items()
+                .stream()
+                .map(this::toChatMessageDto)
+                .sorted(Comparator.comparing(
+                        NoteChatMessageDto::getTimestamp,
+                        Comparator.nullsLast(Comparator.naturalOrder())
+                ))
+                .collect(Collectors.toList());
+    }
+
+    private NoteChatMessageDto toChatMessageDto(
+            Map<String, AttributeValue> item) {
+
+        NoteChatMessageDto dto = new NoteChatMessageDto();
+
+        dto.setNoteId(getStringValue(item, "noteId"));
+        dto.setSenderId(getStringValue(item, "senderId"));
+        dto.setMessage(getStringValue(item, "message"));
+
+        AttributeValue timestampValue = item.get("timestamp");
+
+        if (timestampValue != null) {
+            String timestamp = timestampValue.s();
+
+            if (timestamp != null && !timestamp.isBlank()) {
+                dto.setTimestamp(Long.parseLong(timestamp));
+            }
+        }
+
+        return dto;
+    }
+
+    private String getStringValue(
+            Map<String, AttributeValue> item,
+            String key) {
+
+        AttributeValue value = item.get(key);
+
+        return value != null ? value.s() : null;
     }
 
     public void processAndBroadcast(NoteChatMessageDto event) {
