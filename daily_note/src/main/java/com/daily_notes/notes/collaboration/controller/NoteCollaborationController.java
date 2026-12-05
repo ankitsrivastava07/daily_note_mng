@@ -74,7 +74,19 @@ public class NoteCollaborationController {
 
     @PostMapping("/send")
     public ResponseEntity<?> sendMessage(@RequestBody NoteChatMessageDto dto) {
-        log.info("[WS_SEND] Publishing chat event | noteId={} senderId={}", dto.getNoteId(), dto.getSenderId());
+        log.info("[WS_SEND] Publishing chat event | noteId={} senderId={}",
+                dto.getNoteId(), dto.getSenderId());
+
+        if (dto.getNoteId() == null || dto.getNoteId().isBlank()) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("error", "noteId is required"));
+        }
+
+        if (dto.getSenderId() == null || dto.getSenderId().isBlank()) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("error", "senderId is required"));
+        }
+
         chatEventProducer.publishChatEvent(dto);
         return ResponseEntity.ok(Map.of(
                 "status", "PUBLISHED",
