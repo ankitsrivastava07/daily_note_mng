@@ -1,17 +1,19 @@
-
 package com.daily_notes.notes.kafka;
 
+import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.common.config.SaslConfigs;
 import org.apache.kafka.common.config.SslConfigs;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
-
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.io.Resource;
-
+import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
+import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
@@ -21,13 +23,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
-
-import org.apache.kafka.clients.consumer.ConsumerConfig;
-import org.apache.kafka.common.serialization.StringDeserializer;
-
-import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
-import org.springframework.kafka.core.ConsumerFactory;
-import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 
 @Configuration
 public class KafkaConfig {
@@ -53,26 +48,14 @@ public class KafkaConfig {
     @Value("${spring.kafka.ssl.trust-store-location:classpath:kafka-ca.pem}")
     private Resource trustStoreLocation;
 
-
     private String resolveCertificateContent() throws IOException {
-
         String certificate;
 
-        // AWS Lambda environment variable
         if (caPemFromEnv != null && !caPemFromEnv.isBlank()) {
-
             certificate = caPemFromEnv.replace("\\n", "\n");
-
         } else {
-
-            // Local development / packaged JAR fallback
-            try (InputStream inputStream =
-                         trustStoreLocation.getInputStream()) {
-
-                certificate = new String(
-                        inputStream.readAllBytes(),
-                        StandardCharsets.UTF_8
-                );
+            try (InputStream inputStream = trustStoreLocation.getInputStream()) {
+                certificate = new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
             }
         }
 
@@ -87,121 +70,65 @@ public class KafkaConfig {
         return certificate;
     }
 
+    private void applyCommonSecurityAndNetworkConfig(Map<String, Object> config, String caCert) {
+        config.put("security.protocol", securityProtocol);
+        config.put(SaslConfigs.SASL_MECHANISM, saslMechanism);
+        config.put(SaslConfigs.SASL_JAAS_CONFIG, jaasConfig);
+        config.put(SslConfigs.SSL_TRUSTSTORE_TYPE_CONFIG, trustStoreType);
+        config.put("ssl.truststore.certificates", caCert);
+        config.put("enable.metrics.push", false);
+        config.put("connections.max.idle.ms", 180000);
+        config.put("socket.connection.setup.timeout.ms", 15000);
+        config.put("socket.connection.setup.timeout.max.ms", 30000);
+        config.put("metadata.max.age.ms", 120000);
+    }
+
     @Bean
     @Primary
-    public ProducerFactory<String, String> producerFactory()
-            throws IOException {
-
+    public ProducerFactory<String, String> producerFactory() throws IOException {
+        String caCert = resolveCertificateContent();
         Map<String, Object> config = new HashMap<>();
 
-        config.put(
-                ProducerConfig.BOOTSTRAP_SERVERS_CONFIG,
-                bootstrapServers
-        );
+        config.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+        config.put(ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        config.put(ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class);
+        config.put(ProducerConfig.ACKS_CONFIG, "all");
+        config.put(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true);
+        config.put("max.block.ms", 20000);
+        config.put("request.timeout.ms", 15000);
+        config.put("delivery.timeout.ms", 120000);
 
-        config.put(
-                ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG,
-                StringSerializer.class
-        );
-
-        config.put(
-                ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG,
-                StringSerializer.class
-        );
-
-        config.put(
-                "security.protocol",
-                securityProtocol
-        );
-
-        config.put(
-                SaslConfigs.SASL_MECHANISM,
-                saslMechanism
-        );
-
-        config.put(
-                SaslConfigs.SASL_JAAS_CONFIG,
-                jaasConfig
-        );
-
-        // PEM SSL configuration
-        config.put(
-                SslConfigs.SSL_TRUSTSTORE_TYPE_CONFIG,
-                trustStoreType
-        );
-
-        config.put("enable.metrics.push", false);
-        config.put(
-                "ssl.truststore.certificates",
-                resolveCertificateContent()
-        );
-
-        config.put("max.block.ms", 5000);
-        config.put("request.timeout.ms", 5000);
-        config.put("socket.connection.setup.timeout.ms", 5000);
-        config.put("socket.connection.setup.timeout.max.ms", 10000);
+        applyCommonSecurityAndNetworkConfig(config, caCert);
 
         return new DefaultKafkaProducerFactory<>(config);
     }
 
     @Bean
     public ConsumerFactory<String, String> consumerFactory() throws IOException {
-
+        String caCert = resolveCertificateContent();
         Map<String, Object> config = new HashMap<>();
 
-        config.put(
-                ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG,
-                bootstrapServers
-        );
+        config.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+        config.put(ConsumerConfig.GROUP_ID_CONFIG, "note-collaboration-group");
+        config.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+        config.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+        config.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        config.put(ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG, 45000);
+        config.put(ConsumerConfig.HEARTBEAT_INTERVAL_MS_CONFIG, 15000);
+        config.put(ConsumerConfig.REQUEST_TIMEOUT_MS_CONFIG, 20000);
 
-        config.put(
-                ConsumerConfig.GROUP_ID_CONFIG,
-                "note-collaboration-group"
-        );
-
-        config.put(
-                ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG,
-                StringDeserializer.class
-        );
-
-        config.put(
-                ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG,
-                StringDeserializer.class
-        );
-
-        config.put(
-                ConsumerConfig.AUTO_OFFSET_RESET_CONFIG,
-                "earliest"
-        );
-
-        config.put("security.protocol", securityProtocol);
-        config.put(SaslConfigs.SASL_MECHANISM, saslMechanism);
-        config.put(SaslConfigs.SASL_JAAS_CONFIG, jaasConfig);
-
-        config.put(
-                SslConfigs.SSL_TRUSTSTORE_TYPE_CONFIG,
-                trustStoreType
-        );
-
-        config.put(
-                "ssl.truststore.certificates",
-                resolveCertificateContent()
-        );
+        applyCommonSecurityAndNetworkConfig(config, caCert);
 
         return new DefaultKafkaConsumerFactory<>(config);
     }
 
     @Bean(name = "kafkaListenerContainerFactory")
-    public ConcurrentKafkaListenerContainerFactory<String, String>
-    kafkaListenerContainerFactory(
+    public ConcurrentKafkaListenerContainerFactory<String, String> kafkaListenerContainerFactory(
             ConsumerFactory<String, String> consumerFactory) {
-
         ConcurrentKafkaListenerContainerFactory<String, String> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
-
         factory.setConsumerFactory(consumerFactory);
         factory.setBatchListener(true);
-
         return factory;
     }
 
@@ -209,7 +136,6 @@ public class KafkaConfig {
     @Primary
     public KafkaTemplate<String, String> kafkaTemplate(
             ProducerFactory<String, String> producerFactory) {
-
         return new KafkaTemplate<>(producerFactory);
     }
 }

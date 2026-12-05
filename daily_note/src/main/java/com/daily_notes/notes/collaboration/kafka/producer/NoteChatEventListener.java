@@ -1,4 +1,4 @@
-package com.daily_notes.notes.collaboration.kafka.consumer;
+package com.daily_notes.notes.collaboration.kafka.producer;
 
 import com.daily_notes.notes.collaboration.dto.NoteChatMessageDto;
 import com.daily_notes.notes.collaboration.service.NoteCollaborationService;
@@ -56,10 +56,14 @@ public class NoteChatEventListener {
                 }
 
                 NoteChatMessageDto dto = objectMapper.readValue(rawMessage, NoteChatMessageDto.class);
-                collaborationService.processAndBroadcast(rawMessage);
+                collaborationService.processAndBroadcast(dto);
 
                 log.info("Processed chat event | eventId={} correlationId={} noteId={} senderId={} partition={} offset={}",
-                        dto.eventId(), dto.correlationId(), dto.noteId(), dto.senderId(), partition, offset);
+                        dto.getEventId(),
+                        dto.getCorrelationId(),
+                        dto.getNoteId(),
+                        dto.getSenderId(),
+                        partition, offset);
 
             } catch (Exception ex) {
                 log.error("Failed to process chat event | topic={} partition={} offset={}",

@@ -38,14 +38,15 @@ public class NoteChatEventProducer {
             String json = objectMapper.writeValueAsString(payload);
             ProducerRecord<String, String> record = new ProducerRecord<>(
                     CollaborationConstants.TOPIC_NOTE_CHAT_EVENTS,
-                    payload.noteId(),
+                    payload.getNoteId(),
                     json
             );
 
-            if (payload.correlationId() != null) {
+            if (payload.getCorrelationId() != null) {
                 record.headers().add(
                         CollaborationConstants.HEADER_CORRELATION_ID,
-                        payload.correlationId().getBytes(StandardCharsets.UTF_8)
+                        payload.getCorrelationId()
+                                .getBytes(StandardCharsets.UTF_8)
                 );
             }
 
@@ -54,16 +55,17 @@ public class NoteChatEventProducer {
 
             RecordMetadata meta = result != null ? result.getRecordMetadata() : null;
             log.info("Published note chat event | eventId={} correlationId={} noteId={} senderId={} partition={} offset={}",
-                    payload.eventId(),
-                    payload.correlationId(),
-                    payload.noteId(),
-                    payload.senderId(),
+                    payload.getEventId(),
+                    payload.getCorrelationId(),
+                    payload.getNoteId(),
+                    payload.getSenderId(),
                     meta != null ? meta.partition() : -1,
                     meta != null ? meta.offset() : -1L);
 
         } catch (Exception ex) {
-            log.error("Kafka publish failed | eventId={} correlationId={} noteId={} senderId={}",
-                    payload.eventId(), payload.correlationId(), payload.noteId(), payload.senderId(), ex);
+            log.error("Kafka publish failed | " +
+                            "eventId={} correlationId={} noteId={} senderId={}",
+                    payload.getEventId(), payload.getCorrelationId(), payload.getNoteId(), payload.getSenderId(), ex);
             throw new CollaborationServiceException("KAFKA_PUBLISH_ERROR", "Failed to publish chat event", ex);
         }
     }
