@@ -39,6 +39,8 @@ public class NoteCollaborationService {
     @Value("${app.ws.callback-endpoint:https://pa6jf3rdwi.execute-api.ap-south-1.amazonaws.com/prod}")
     private String callbackEndpoint;
 
+    private volatile List<String> connectionTableKeyNames;
+
     public NoteCollaborationService(DynamoDbClient dynamoDbClient, ObjectMapper objectMapper) {
         this.dynamoDbClient = dynamoDbClient;
         this.objectMapper = objectMapper;
@@ -60,12 +62,107 @@ public class NoteCollaborationService {
     }
 
     public void removeConnection(String connectionId) {
-        dynamoDbClient.deleteItem(DeleteItemRequest.builder()
-                .tableName(connectionsTable)
-                .key(Map.of("connectionId", AttributeValue.builder().s(connectionId).build()))
-                .build());
 
-        log.info("Removed WS connection from DynamoDB | connectionId={}", connectionId);
+        if (connectionId == null || connectionId.isBlank()) {
+            log.warn("Cannot remove connection: connectionId is blank");
+            return;
+        }
+
+        Map<String, AttributeValue> lastEvaluatedKey = null;
+        boolean found = false;
+
+        do {
+            ScanRequest.Builder scanBuilder = ScanRequest.builder()
+                    .tableName(connectionsTable)
+                    .filterExpression("connectionId = :cid")
+                    .expressionAttributeValues(Map.of(
+                            ":cid",
+                            AttributeValue.builder().s(connectionId).build()
+                    ));
+
+            if (lastEvaluatedKey != null && !lastEvaluatedKey.isEmpty()) {
+                scanBuilder.exclusiveStartKey(lastEvaluatedKey);
+            }
+
+            ScanResponse response = dynamoDbClient.scan(scanBuilder.build());
+
+            for (Map<String, AttributeValue> item : response.items()) {
+                found = true;
+                removeConnection(item);
+            }
+
+            lastEvaluatedKey = response.lastEvaluatedKey();
+
+        } while (lastEvaluatedKey != null && !lastEvaluatedKey.isEmpty());
+
+        if (!found) {
+            log.info("Connection not found | connectionId={}", connectionId);
+        }
+    }
+
+    public void removeConnection(Map<String, AttributeValue> item) {
+        if (item == null || item.isEmpty()) {
+            log.warn("Cannot remove connection: item is empty");
+            return;
+        }
+
+        try {
+            List<String> keyNames = getConnectionTableKeyNames();
+            Map<String, AttributeValue> key = new HashMap<>();
+
+            for (String keyName : keyNames) {
+                AttributeValue value = item.get(keyName);
+
+                if (value == null) {
+                    throw new IllegalStateException(
+                            "Missing DynamoDB key attribute: " + keyName
+                    );
+                }
+
+                key.put(keyName, value);
+            }
+
+            dynamoDbClient.deleteItem(
+                    DeleteItemRequest.builder()
+                            .tableName(connectionsTable)
+                            .key(key)
+                            .build()
+            );
+
+            log.info("Removed WS connection | key={}", key);
+
+        } catch (Exception e) {
+            log.error("Failed to remove WS connection", e);
+            throw e;
+        }
+    }
+
+    private List<String> getConnectionTableKeyNames() {
+
+        if (connectionTableKeyNames != null) {
+            return connectionTableKeyNames;
+        }
+
+        synchronized (this) {
+
+            if (connectionTableKeyNames == null) {
+
+                DescribeTableResponse response =
+                        dynamoDbClient.describeTable(
+                                DescribeTableRequest.builder()
+                                        .tableName(connectionsTable)
+                                        .build()
+                        );
+
+                connectionTableKeyNames = response.table()
+                        .keySchema()
+                        .stream()
+                        .map(KeySchemaElement::attributeName)
+                        .collect(Collectors.toList());
+            }
+        }
+
+        return connectionTableKeyNames;
     }
 
     public void persistMessage(NoteChatMessageDto event) {
@@ -131,13 +228,14 @@ public class NoteCollaborationService {
                     log.info("Pushed WS message to connectionId={} noteId={}", connId, event.getNoteId());
                 } catch (GoneException e) {
                     log.warn("Stale WS connection (410 Gone), deleting connectionId={}", connId);
+                    log.warn("GoneException details: {}", e.awsErrorDetails().errorMessage());
                     removeConnection(connId);
                 } catch (ApiGatewayManagementApiException ex) {
                     log.error("Failed to push WS message to connectionId={}", connId, ex);
                 }
             }
         } catch (Exception e) {
-            log.error("Broadcast error for noteId={}", event.getNoteId(), e);
+            log.error("Broadcast error for noteId={} ", event.getNoteId(), e);
         }
     }
 
