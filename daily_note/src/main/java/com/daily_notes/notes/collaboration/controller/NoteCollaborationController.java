@@ -68,9 +68,11 @@ public class NoteCollaborationController {
         log.info("WebSocket connect received | queryNoteId={} queryConnId={} rawPayload={}",
                 queryNoteId, queryConnectionId, rawPayload);
 
-        if (queryConnectionId.isBlank() || queryNoteId.isBlank()) {
+        if (queryConnectionId == null ||
+                queryNoteId == null
+                || queryConnectionId.isBlank() || queryNoteId.isBlank()) {
             log.warn("Connect missing IDs | connectionId={} noteId={}", queryConnectionId, queryNoteId);
-            if (!queryConnectionId.isBlank()) {
+            if (queryConnectionId != null && !queryConnectionId.isBlank()) {
                 collaborationService
                         .registerConnection(queryNoteId.isBlank() ? "DEFAULT" : queryNoteId, queryConnectionId);
             }
