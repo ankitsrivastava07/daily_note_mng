@@ -13,12 +13,13 @@ export default function NoteCollaborationPanel({
   noteId,
   currentUserId = "ankit0397",
 }: Props) {
+  const validNoteId = noteId?.trim() || "";
   const {
     messages,
     isConnected,
     isSending,
     sendMessage,
-  } = useNoteCollaboration(noteId, currentUserId);
+  } = useNoteCollaboration(validNoteId, currentUserId);
 
   const [inputText, setInputText] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -34,7 +35,7 @@ export default function NoteCollaborationPanel({
     });
   }, [messages]);
 
-  // File selection
+  // Validate and select file
   const handleFileSelect = (
     event: React.ChangeEvent<HTMLInputElement>
   ) => {
@@ -43,7 +44,7 @@ export default function NoteCollaborationPanel({
     if (!file) return;
 
     if (!ALLOWED_EXTENSIONS.test(file.name)) {
-      alert("Only JPG, PNG, GIF, or PDF files are allowed.");
+      setSendError("Only JPG, PNG, GIF, or PDF files are allowed.");
       event.target.value = "";
       return;
     }
@@ -52,18 +53,44 @@ export default function NoteCollaborationPanel({
     setSendError("");
   };
 
-  // Send message
+  // Send chat message
   const handleSubmit = async (
     event: React.FormEvent<HTMLFormElement>
   ) => {
     event.preventDefault();
 
-    if (!inputText.trim() && !selectedFile) return;
+    if (!validNoteId) {
+      setSendError(
+        "Note ID is missing. Please reopen the selected note."
+      );
+
+      console.error("Chat send failed: Missing noteId", {
+        noteId,
+      });
+
+      return;
+    }
+
+    if (!inputText.trim() && !selectedFile) {
+      return;
+    }
+
+    if (!currentUserId?.trim()) {
+      setSendError("User ID is missing.");
+      return;
+    }
 
     setSendError("");
 
     try {
-      await sendMessage(inputText, selectedFile);
+      console.log("Sending chat message:", {
+        noteId: validNoteId,
+        senderId: currentUserId,
+        message: inputText.trim(),
+        fileName: selectedFile?.name ?? null,
+      });
+
+      await sendMessage(inputText.trim(), selectedFile);
 
       setInputText("");
       setSelectedFile(null);
@@ -72,12 +99,13 @@ export default function NoteCollaborationPanel({
         fileInputRef.current.value = "";
       }
     } catch (error) {
-      const message =
+      console.error("Chat message sending failed:", error);
+
+      setSendError(
         error instanceof Error
           ? error.message
-          : "Unable to send message.";
-
-      setSendError(message);
+          : "Unable to send message. Please try again."
+      );
     }
   };
 
@@ -88,13 +116,17 @@ export default function NoteCollaborationPanel({
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
+
+    setSendError("");
   };
 
   // Format timestamp
   const formatTime = (epochMs: string) => {
     const timestamp = Number(epochMs);
 
-    if (!Number.isFinite(timestamp)) return "";
+    if (!Number.isFinite(timestamp)) {
+      return "";
+    }
 
     return new Date(timestamp).toLocaleTimeString([], {
       hour: "2-digit",
@@ -104,27 +136,30 @@ export default function NoteCollaborationPanel({
 
   return (
     <div className="ndp-container">
+
       {/* Header */}
       <div className="ndp-header">
         <div className="ndp-title-group">
           <span className="ndp-icon">💬</span>
+
           <h4 className="ndp-title">
             Live Note Discussion
           </h4>
         </div>
 
         <span
-          className={`ndp-status ${
-            isConnected ? "online" : "offline"
-          }`}
+          className={`ndp-status ${isConnected ? "online" : "offline"
+            }`}
         >
           <span className="ndp-dot" />
+
           {isConnected ? "Live" : "Reconnecting..."}
         </span>
       </div>
 
       {/* Messages */}
       <div className="ndp-messages">
+
         {messages.length === 0 && (
           <div className="ndp-empty">
             No messages yet. Share a thought or attach a file!
@@ -136,12 +171,15 @@ export default function NoteCollaborationPanel({
 
           return (
             <div
-              key={msg.eventId || `${msg.createdAtEpochMs}-${index}`}
-              className={`ndp-msg-row ${
-                isMine ? "mine" : "theirs"
-              }`}
+              key={
+                msg.eventId ||
+                `${msg.createdAtEpochMs}-${index}`
+              }
+              className={`ndp-msg-row ${isMine ? "mine" : "theirs"
+                }`}
             >
               <div className="ndp-bubble">
+
                 <div className="ndp-meta">
                   <span className="ndp-sender">
                     {isMine ? "You" : msg.senderId}
@@ -158,8 +196,10 @@ export default function NoteCollaborationPanel({
                   </p>
                 )}
 
+                {/* Attachment */}
                 {msg.attachment?.downloadUrl && (
                   <div className="ndp-attachment">
+
                     {msg.attachment.contentType?.startsWith(
                       "image/"
                     ) ? (
@@ -184,14 +224,17 @@ export default function NoteCollaborationPanel({
                         📄 {msg.attachment.fileName}
                       </a>
                     )}
+
                   </div>
                 )}
+
               </div>
             </div>
           );
         })}
 
         <div ref={bottomRef} />
+
       </div>
 
       {/* Selected File */}
@@ -210,18 +253,19 @@ export default function NoteCollaborationPanel({
         </div>
       )}
 
-      {/* Send Error */}
+      {/* Error */}
       {sendError && (
         <div className="ndp-error">
           {sendError}
         </div>
       )}
 
-      {/* Input */}
+      {/* Message Input */}
       <form
         className="ndp-input-bar"
         onSubmit={handleSubmit}
       >
+
         <input
           ref={fileInputRef}
           type="file"
@@ -230,6 +274,7 @@ export default function NoteCollaborationPanel({
           hidden
         />
 
+        {/* Attachment Button */}
         <button
           type="button"
           className="ndp-attach-btn"
@@ -240,6 +285,7 @@ export default function NoteCollaborationPanel({
           📎
         </button>
 
+        {/* Text Input */}
         <input
           type="text"
           className="ndp-text-input"
@@ -252,16 +298,19 @@ export default function NoteCollaborationPanel({
           disabled={isSending}
         />
 
+        {/* Send Button */}
         <button
           type="submit"
           className="ndp-send-btn"
           disabled={
             isSending ||
+            !validNoteId ||
             (!inputText.trim() && !selectedFile)
           }
         >
           {isSending ? "Sending..." : "Send ➤"}
         </button>
+
       </form>
     </div>
   );
