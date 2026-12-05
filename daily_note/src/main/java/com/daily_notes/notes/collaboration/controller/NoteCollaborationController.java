@@ -87,7 +87,7 @@ public class NoteCollaborationController {
         log.info("[WS_CONNECT] Request received | payloadLength={}",
                 rawPayload != null ? rawPayload.length() : 0);
 
-        log.debug("[WS_CONNECT] Raw payload={}", rawPayload);
+        log.info("[WS_CONNECT] Raw payload={}", rawPayload);
 
         try {
             JsonNode payload = objectMapper.readTree(rawPayload);
@@ -105,7 +105,7 @@ public class NoteCollaborationController {
 
             if (connectionId.isBlank() || noteId.isBlank()) {
 
-                log.warn(
+                log.info(
                         "[WS_CONNECT] Validation failed | connectionIdPresent={} noteIdPresent={}",
                         !connectionId.isBlank(),
                         !noteId.isBlank()
@@ -135,7 +135,7 @@ public class NoteCollaborationController {
 
             long elapsed = System.currentTimeMillis() - startTime;
 
-            log.error(
+            log.info(
                     "[WS_CONNECT] Failed to register connection | elapsedMs={} rawPayload={}",
                     elapsed, rawPayload, ex
             );
