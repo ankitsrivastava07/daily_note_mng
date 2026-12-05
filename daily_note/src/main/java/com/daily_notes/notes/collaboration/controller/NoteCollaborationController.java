@@ -73,9 +73,15 @@ public class NoteCollaborationController {
     }
 
     @PostMapping("/send")
-    public ResponseEntity<?> sendMessage(@RequestBody NoteChatMessageDto dto) {
-        log.info("[WS_SEND] Publishing chat event | noteId={} senderId={}",
-                dto.getNoteId(), dto.getSenderId());
+    public ResponseEntity<?> sendMessage(@RequestBody JsonNode payload) {
+        log.info("[WS_SEND] Incoming payload: {}", payload);
+        JsonNode body = payload.has("body")
+                ? payload.get("body")
+                : payload;
+
+        log.info("[WS_SEND] Extracted body: {}", body);
+        NoteChatMessageDto dto =
+                objectMapper.convertValue(body, NoteChatMessageDto.class);
 
         if (dto.getNoteId() == null || dto.getNoteId().isBlank()) {
             return ResponseEntity.badRequest()
