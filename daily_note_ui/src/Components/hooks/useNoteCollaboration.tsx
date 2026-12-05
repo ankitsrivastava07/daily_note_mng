@@ -1,7 +1,9 @@
+
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 const DMS_API_BASE_URL = import.meta.env.VITE_DMS_API_BASE_URL;
+
 const WS_BASE_URL =
   "wss://pa6jf3rdwi.execute-api.ap-south-1.amazonaws.com/prod";
 
@@ -33,7 +35,7 @@ export function useNoteCollaboration(
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
 
-  // 1. Load initial chat history
+  // 1. Load chat history
   useEffect(() => {
     if (!noteId || !API_BASE_URL) return;
 
@@ -41,30 +43,38 @@ export function useNoteCollaboration(
 
     setMessages([]);
 
-    fetch(
-      `${API_BASE_URL}/api/v1/collaboration/ws/${encodeURIComponent(noteId)}/messages`
-    )
-      .then((res) => {
-        if (!res.ok) {
-          throw new Error(`History fetch failed: ${res.status}`);
+    const loadMessages = async () => {
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/api/v1/collaboration/ws/${encodeURIComponent(
+            noteId
+          )}/messages`
+        );
+
+        if (!response.ok) {
+          throw new Error(
+            `History fetch failed: HTTP ${response.status}`
+          );
         }
-        return res.json();
-      })
-      .then((data) => {
+
+        const data = await response.json();
+
         if (isMounted && Array.isArray(data)) {
           setMessages(data);
         }
-      })
-      .catch((err) => {
-        console.error("History fetch error:", err);
-      });
+      } catch (error) {
+        console.error("Chat history error:", error);
+      }
+    };
+
+    loadMessages();
 
     return () => {
       isMounted = false;
     };
   }, [noteId]);
 
-  // 2. WebSocket connection with auto reconnect
+  // 2. WebSocket connection and reconnect
   useEffect(() => {
     if (!noteId) return;
 
@@ -73,6 +83,19 @@ export function useNoteCollaboration(
     const connect = () => {
       if (!isMounted) return;
 
+      // Avoid creating duplicate active connections.
+      const existingSocket = wsRef.current;
+
+      if (
+        existingSocket &&
+        (existingSocket.readyState === WebSocket.OPEN ||
+          existingSocket.readyState === WebSocket.CONNECTING)
+      ) {
+        return;
+      }
+
+      console.log("Connecting WebSocket:", noteId);
+
       const ws = new WebSocket(
         `${WS_BASE_URL}?noteId=${encodeURIComponent(noteId)}`
       );
@@ -80,7 +103,7 @@ export function useNoteCollaboration(
       wsRef.current = ws;
 
       ws.onopen = () => {
-        if (!isMounted) {
+        if (!isMounted || wsRef.current !== ws) {
           ws.close();
           return;
         }
@@ -93,20 +116,29 @@ export function useNoteCollaboration(
         try {
           const incoming: ChatMessage = JSON.parse(event.data);
 
-          if (incoming.noteId !== noteId) return;
+          if (incoming.noteId !== noteId) {
+            console.log("Ignoring message for another note");
+            return;
+          }
 
-          setMessages((prev) => {
+          setMessages((previousMessages) => {
             if (
               incoming.eventId &&
-              prev.some((m) => m.eventId === incoming.eventId)
+              previousMessages.some(
+                (message) => message.eventId === incoming.eventId
+              )
             ) {
-              return prev;
+              return previousMessages;
             }
 
-            return [...prev, incoming];
+            return [...previousMessages, incoming];
           });
-        } catch (err) {
-          console.error("WebSocket message parse error:", err);
+        } catch (error) {
+          console.error(
+            "WebSocket message parsing error:",
+            event.data,
+            error
+          );
         }
       };
 
@@ -121,15 +153,19 @@ export function useNoteCollaboration(
           event.reason
         );
 
-        if (wsRef.current === ws) {
-          wsRef.current = null;
-        }
+        // Ignore events from an old socket.
+        if (wsRef.current !== ws) return;
+
+        wsRef.current = null;
 
         if (!isMounted) return;
 
         setIsConnected(false);
 
+        console.log("Reconnecting WebSocket in 3 seconds...");
+
         reconnectTimerRef.current = window.setTimeout(() => {
+          reconnectTimerRef.current = null;
           connect();
         }, 3000);
       };
@@ -153,14 +189,15 @@ export function useNoteCollaboration(
         (socket.readyState === WebSocket.OPEN ||
           socket.readyState === WebSocket.CONNECTING)
       ) {
-        socket.close();
+        console.log("Closing WebSocket during component cleanup");
+        socket.close(1000, "Component cleanup");
       }
 
       setIsConnected(false);
     };
   }, [noteId]);
 
-  // 3. Upload attachment directly to S3 using DMS presigned URL
+  // 3. Upload attachment to S3 through DMS
   const uploadAttachment = async (
     file: File
   ): Promise<AttachmentMetadata> => {
@@ -168,7 +205,7 @@ export function useNoteCollaboration(
       throw new Error("DMS API URL is not configured.");
     }
 
-    const presignRes = await fetch(
+    const presignResponse = await fetch(
       `${DMS_API_BASE_URL}/api/v1/files/presigned-upload`,
       {
         method: "POST",
@@ -187,13 +224,13 @@ export function useNoteCollaboration(
       }
     );
 
-    if (!presignRes.ok) {
+    if (!presignResponse.ok) {
       throw new Error(
-        `Presigned URL fetch failed: HTTP ${presignRes.status}`
+        `Presigned URL fetch failed: HTTP ${presignResponse.status}`
       );
     }
 
-    const payload = await presignRes.json();
+    const payload = await presignResponse.json();
 
     const item = Array.isArray(payload)
       ? payload[0]
@@ -203,7 +240,7 @@ export function useNoteCollaboration(
       throw new Error("Invalid presigned upload response.");
     }
 
-    const putRes = await fetch(item.uploadUrl, {
+    const uploadResponse = await fetch(item.uploadUrl, {
       method: item.method || "PUT",
       headers: {
         "Content-Type": file.type,
@@ -211,8 +248,10 @@ export function useNoteCollaboration(
       body: file,
     });
 
-    if (!putRes.ok) {
-      throw new Error(`S3 upload failed: HTTP ${putRes.status}`);
+    if (!uploadResponse.ok) {
+      throw new Error(
+        `S3 upload failed: HTTP ${uploadResponse.status}`
+      );
     }
 
     const objectKey =
@@ -227,15 +266,20 @@ export function useNoteCollaboration(
     };
   };
 
-  // 4. Send chat message through API Gateway WebSocket
+  // 4. Send message through API Gateway WebSocket
   const sendMessage = useCallback(
     async (text: string, file?: File | null) => {
       if (!text.trim() && !file) return;
 
-      const socket = wsRef.current;
+      const initialSocket = wsRef.current;
 
-      if (!socket || socket.readyState !== WebSocket.OPEN) {
-        throw new Error("WebSocket is not connected. Please try again.");
+      if (
+        !initialSocket ||
+        initialSocket.readyState !== WebSocket.OPEN
+      ) {
+        throw new Error(
+          "WebSocket is not connected. Please try again."
+        );
       }
 
       setIsSending(true);
@@ -247,31 +291,35 @@ export function useNoteCollaboration(
           attachment = await uploadAttachment(file);
         }
 
-        // Check connection again after attachment upload
-        if (socket.readyState !== WebSocket.OPEN) {
+        // Get the latest socket after upload.
+        const socket = wsRef.current;
+
+        if (!socket || socket.readyState !== WebSocket.OPEN) {
           throw new Error(
             "WebSocket disconnected. Please try sending again."
           );
         }
 
-        // IMPORTANT:
-        // Backend onSendMessage() reads payload.path("body")
-        socket.send(
-          JSON.stringify({
-            action: "sendMessage",
-            body: {
-              noteId,
-              senderId: currentUserId,
-              message: text.trim(),
-              attachment,
-            },
-          })
-        );
+        const payload = {
+          action: "sendMessage",
+          body: {
+            noteId,
+            senderId: currentUserId,
+            message: text.trim(),
+            attachment,
+          },
+        };
 
-        console.log("Chat message sent:", noteId);
-      } catch (err) {
-        console.error("Send message error:", err);
-        throw err;
+        socket.send(JSON.stringify(payload));
+
+        console.log("Chat message submitted:", {
+          noteId,
+          senderId: currentUserId,
+          readyState: socket.readyState,
+        });
+      } catch (error) {
+        console.error("Send message failed:", error);
+        throw error;
       } finally {
         setIsSending(false);
       }
