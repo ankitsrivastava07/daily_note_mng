@@ -42,7 +42,7 @@ export function useNoteCollaboration(
     setMessages([]);
 
     fetch(
-      `${API_BASE_URL}/api/v1/collaboration/notes/${encodeURIComponent(noteId)}/messages`
+      `${API_BASE_URL}/api/v1/collaboration/ws/${encodeURIComponent(noteId)}/messages`
     )
       .then((res) => {
         if (!res.ok) {
