@@ -3,10 +3,12 @@ package com.daily_notes.notes.collaboration.dto;
 public class NoteChatMessageDto {
 
     private String eventId;
+    private String messageId;
     private String correlationId;
-    public String noteId;
-    public String senderId;
+    private String noteId;
+    private String senderId;
     private String message;
+    private AttachmentMetadataDto attachment;
     private Long timestamp;
 
     public NoteChatMessageDto() {
@@ -14,17 +16,19 @@ public class NoteChatMessageDto {
 
     public NoteChatMessageDto(
             String eventId,
-            String correlationId,
+            String messageId,
             String noteId,
             String senderId,
             String message,
-            Long timestamp
-    ) {
+            AttachmentMetadataDto attachment,
+            Long timestamp) {
+
         this.eventId = eventId;
-        this.correlationId = correlationId;
+        this.messageId = messageId;
         this.noteId = noteId;
         this.senderId = senderId;
         this.message = message;
+        this.attachment = attachment;
         this.timestamp = timestamp;
     }
 
@@ -34,6 +38,14 @@ public class NoteChatMessageDto {
 
     public void setEventId(String eventId) {
         this.eventId = eventId;
+    }
+
+    public String getMessageId() {
+        return messageId;
+    }
+
+    public void setMessageId(String messageId) {
+        this.messageId = messageId;
     }
 
     public String getCorrelationId() {
@@ -66,6 +78,14 @@ public class NoteChatMessageDto {
 
     public void setMessage(String message) {
         this.message = message;
+    }
+
+    public AttachmentMetadataDto getAttachment() {
+        return attachment;
+    }
+
+    public void setAttachment(AttachmentMetadataDto attachment) {
+        this.attachment = attachment;
     }
 
     public Long getTimestamp() {

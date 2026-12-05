@@ -103,7 +103,7 @@ public class KafkaConfig {
         return new DefaultKafkaProducerFactory<>(config);
     }
 
-    @Bean
+ /*   @Bean
     public ConsumerFactory<String, String> consumerFactory() throws IOException {
         String caCert = resolveCertificateContent();
         Map<String, Object> config = new HashMap<>();
@@ -130,7 +130,7 @@ public class KafkaConfig {
         factory.setConsumerFactory(consumerFactory);
         factory.setBatchListener(true);
         return factory;
-    }
+    }*/
 
     @Bean
     @Primary
