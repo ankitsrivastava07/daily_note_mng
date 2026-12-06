@@ -197,7 +197,7 @@ public class NoteCollaborationController {
                     connectionId
             );
 
-            collaborationService.removeConnection(connectionId);
+            collaborationService.removeConnectionByConnectionId(connectionId);
 
             long elapsed = System.currentTimeMillis() - startTime;
 

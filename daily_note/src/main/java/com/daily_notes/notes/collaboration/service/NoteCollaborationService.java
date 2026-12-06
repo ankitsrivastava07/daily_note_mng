@@ -73,23 +73,22 @@ public class NoteCollaborationService {
                 noteId, connectionId);
     }
 
-    public void removeConnection(String connectionId) {
+    public void removeConnection(String noteId, String connectionId) {
 
-        if (isBlank(connectionId)) {
-            return;
-        }
+        log.info("Removing stale connection | noteId={} connectionId={}",
+                noteId, connectionId);
 
         Map<String, AttributeValue> key = new HashMap<>();
-
-        key.put("connectionId",
-                AttributeValue.builder().s(connectionId).build());
+        key.put("noteId", AttributeValue.builder().s(noteId).build());
+        key.put("connectionId", AttributeValue.builder().s(connectionId).build());
 
         dynamoDbClient.deleteItem(DeleteItemRequest.builder()
                 .tableName(connectionsTable)
                 .key(key)
                 .build());
 
-        log.info("WebSocket connection removed. connectionId={}", connectionId);
+        log.info("Stale connection removed successfully | noteId={} connectionId={}",
+                noteId, connectionId);
     }
 
     public void processAndBroadcast(NoteChatMessageDto event) {
@@ -258,7 +257,7 @@ public class NoteCollaborationService {
                             connectionId);
 
                     try {
-                        removeConnection(connectionId);
+                        removeConnection(event.getNoteId(), connectionId);
                     } catch (Exception deleteException) {
                         log.error("Could not remove stale connectionId={}",
                                 connectionId, deleteException);
@@ -348,6 +347,102 @@ public class NoteCollaborationService {
         }
 
         return dto;
+    }
+
+
+    public void removeConnectionByConnectionId(String connectionId) {
+
+        long startTime = System.currentTimeMillis();
+
+        log.info(
+                "[WS_DISCONNECT] Finding noteId for connectionId={}",
+                connectionId
+        );
+
+        if (isBlank(connectionId)) {
+            log.warn("[WS_DISCONNECT] Invalid connectionId. Removal skipped");
+            return;
+        }
+
+        try {
+            Map<String, AttributeValue> values = new HashMap<>();
+
+            values.put(
+                    ":connectionId",
+                    AttributeValue.builder().s(connectionId).build()
+            );
+
+            ScanRequest request = ScanRequest.builder()
+                    .tableName(connectionsTable)
+                    .filterExpression("connectionId = :connectionId")
+                    .expressionAttributeValues(values)
+                    .build();
+
+            boolean connectionFound = false;
+
+            do {
+                ScanResponse response = dynamoDbClient.scan(request);
+
+                for (Map<String, AttributeValue> item : response.items()) {
+
+                    AttributeValue noteIdAttribute = item.get("noteId");
+
+                    if (noteIdAttribute == null || isBlank(noteIdAttribute.s())) {
+                        log.warn(
+                                "[WS_DISCONNECT] noteId missing for connectionId={}",
+                                connectionId
+                        );
+                        continue;
+                    }
+
+                    String noteId = noteIdAttribute.s();
+
+                    log.info(
+                            "[WS_DISCONNECT] Found noteId={} connectionId={}",
+                            noteId, connectionId
+                    );
+
+                    removeConnection(noteId, connectionId);
+
+                    connectionFound = true;
+                }
+
+                Map<String, AttributeValue> lastKey =
+                        response.lastEvaluatedKey();
+
+                if (lastKey == null || lastKey.isEmpty()) {
+                    break;
+                }
+
+                request = request.toBuilder()
+                        .exclusiveStartKey(lastKey)
+                        .build();
+
+            } while (true);
+
+            if (!connectionFound) {
+                log.warn(
+                        "[WS_DISCONNECT] No connection found | connectionId={}",
+                        connectionId
+                );
+            }
+
+            long elapsed = System.currentTimeMillis() - startTime;
+
+            log.info(
+                    "[WS_DISCONNECT] Cleanup completed | connectionId={} found={} elapsedMs={}",
+                    connectionId, connectionFound, elapsed
+            );
+
+        } catch (Exception ex) {
+
+            log.error(
+                    "[WS_DISCONNECT] Failed to remove connection | connectionId={}",
+                    connectionId, ex
+            );
+
+            throw ex;
+        }
     }
 
     private String readString(
