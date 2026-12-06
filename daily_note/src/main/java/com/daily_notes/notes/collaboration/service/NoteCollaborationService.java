@@ -189,91 +189,132 @@ public class NoteCollaborationService {
     }
 
     public void broadcastToNote(NoteChatMessageDto event) {
+        long startTime = System.currentTimeMillis();
 
-        Map<String, AttributeValue> values = new HashMap<>();
+        log.info("[WS_BROADCAST] Started | noteId={}",
+                event.getNoteId());
 
-        values.put(":noteId",
-                AttributeValue.builder().s(event.getNoteId()).build());
+        try {
+            Map<String, AttributeValue> values = new HashMap<>();
 
-        ScanRequest request = ScanRequest.builder()
-                .tableName(connectionsTable)
-                .filterExpression("noteId = :noteId")
-                .expressionAttributeValues(values)
-                .build();
+            values.put(":noteId",
+                    AttributeValue.builder()
+                            .s(event.getNoteId())
+                            .build());
 
-        List<Map<String, AttributeValue>> connections = new ArrayList<>();
-
-        ScanResponse response;
-
-        do {
-            response = dynamoDbClient.scan(request);
-            connections.addAll(response.items());
-
-            request = request.toBuilder()
-                    .exclusiveStartKey(response.lastEvaluatedKey())
+            QueryRequest request = QueryRequest.builder()
+                    .tableName(connectionsTable)
+                    .keyConditionExpression("noteId = :noteId")
+                    .expressionAttributeValues(values)
+                    .projectionExpression("noteId, connectionId")
                     .build();
 
-        } while (response.lastEvaluatedKey() != null
-                && !response.lastEvaluatedKey().isEmpty());
+            List<Map<String, AttributeValue>> connections = new ArrayList<>();
 
-        if (connections.isEmpty()) {
-            log.info("No active connections for noteId={}", event.getNoteId());
-            return;
-        }
+            QueryResponse response;
 
-        try (ApiGatewayManagementApiClient apiClient =
-                     ApiGatewayManagementApiClient.builder()
-                             .endpointOverride(URI.create(callbackEndpoint))
-                             .build()) {
+            do {
+                response = dynamoDbClient.query(request);
+                connections.addAll(response.items());
+
+                Map<String, AttributeValue> lastKey =
+                        response.lastEvaluatedKey();
+
+                if (lastKey == null || lastKey.isEmpty()) {
+                    break;
+                }
+
+                request = request.toBuilder()
+                        .exclusiveStartKey(lastKey)
+                        .build();
+
+            } while (true);
+
+            if (connections.isEmpty()) {
+                log.info("No active connections for noteId={}",
+                        event.getNoteId());
+
+                return;
+            }
+
+            log.info("[WS_BROADCAST] Connections found | noteId={} count={}",
+                    event.getNoteId(), connections.size());
 
             byte[] bytes = objectMapper.writeValueAsBytes(event);
             SdkBytes data = SdkBytes.fromByteArray(bytes);
 
-            for (Map<String, AttributeValue> connection : connections) {
+            try (ApiGatewayManagementApiClient apiClient =
+                         ApiGatewayManagementApiClient.builder()
+                                 .endpointOverride(URI.create(callbackEndpoint))
+                                 .build()) {
 
-                AttributeValue connectionAttribute =
-                        connection.get("connectionId");
+                for (Map<String, AttributeValue> connection : connections) {
 
-                if (connectionAttribute == null
-                        || isBlank(connectionAttribute.s())) {
-                    continue;
-                }
+                    AttributeValue connectionAttribute =
+                            connection.get("connectionId");
 
-                String connectionId = connectionAttribute.s();
+                    if (connectionAttribute == null
+                            || isBlank(connectionAttribute.s())) {
 
-                try {
-                    apiClient.postToConnection(
-                            PostToConnectionRequest.builder()
-                                    .connectionId(connectionId)
-                                    .data(data)
-                                    .build());
+                        log.info("[WS_BROADCAST] Invalid connection record | noteId={}",
+                                event.getNoteId());
 
-                    log.debug("Message broadcasted to connectionId={}",
-                            connectionId);
-
-                } catch (GoneException e) {
-
-                    log.warn("Stale WebSocket connection. Removing {}",
-                            connectionId);
-
-                    try {
-                        removeConnection(event.getNoteId(), connectionId);
-                    } catch (Exception deleteException) {
-                        log.error("Could not remove stale connectionId={}",
-                                connectionId, deleteException);
+                        continue;
                     }
 
-                } catch (Exception e) {
-                    log.error("Broadcast failed for connectionId={}",
-                            connectionId, e);
+                    String connectionId = connectionAttribute.s();
+
+                    try {
+                        apiClient.postToConnection(
+                                PostToConnectionRequest.builder()
+                                        .connectionId(connectionId)
+                                        .data(data)
+                                        .build());
+
+                        log.debug("Message broadcasted to connectionId={}",
+                                connectionId);
+
+                    } catch (GoneException e) {
+
+                        log.warn("Stale WebSocket connection. Removing {}",
+                                connectionId);
+
+                        try {
+                            removeConnection(event.getNoteId(), connectionId);
+
+                            log.info("[WS_BROADCAST] Stale connection removed | connectionId={}",
+                                    connectionId);
+
+                        } catch (Exception deleteException) {
+                            log.error("Could not remove stale connectionId={}",
+                                    connectionId, deleteException);
+                        }
+
+                    } catch (Exception e) {
+                        log.error("Broadcast failed for connectionId={}",
+                                connectionId, e);
+                    }
                 }
             }
 
+            long elapsed = System.currentTimeMillis() - startTime;
+
+            log.info(
+                    "[WS_BROADCAST] Completed | noteId={} connectionCount={} elapsedMs={}",
+                    event.getNoteId(), connections.size(), elapsed);
+
         } catch (Exception e) {
+
+            long elapsed = System.currentTimeMillis() - startTime;
+
             log.error("WebSocket broadcast failed for noteId={}",
                     event.getNoteId(), e);
+
+            log.info("[WS_BROADCAST] Failed | noteId={} elapsedMs={}",
+                    event.getNoteId(), elapsed);
         }
     }
+
 
     public List<NoteChatMessageDto> getChatMessages(
             String noteId,
