@@ -74,7 +74,6 @@ public class NoteCollaborationService {
     }
 
     public void removeConnection(String noteId, String connectionId) {
-
         log.info("Removing stale connection | noteId={} connectionId={}",
                 noteId, connectionId);
 

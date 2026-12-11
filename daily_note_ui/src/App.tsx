@@ -19,8 +19,9 @@ import VideoRecorderComponent from './Components/VideoRecorderComponent';
 import LiveStreamComponent from './Components/LiveStreamComponent';
 import ShortNoteView from './Components/ShortNoteView';
 import ShortNoteUpdate from './Components/ShortNoteUpdate';
-import { VideoListModal } from './Components/VideoListModal'; // Naya component jo abhi banaya tha
+import { VideoListModal } from './Components/VideoListModal';
 import MountainVideoStudioUI from './Components/MountainVideoStudioUI';
+import NoteChat from './Components/NoteChat';
 
 function App() {
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
@@ -38,7 +39,6 @@ function App() {
       {/* TCS-Style Corporate Header */}
       <header style={tcsNavStyles.header} onMouseLeave={() => setActiveDropdown(null)}>
         <div style={tcsNavStyles.topBar}>
-          {/* Brand Logo & Name */}
           <Link to="/" style={tcsNavStyles.logoArea} onClick={closeAll}>
             <span style={tcsNavStyles.logoIcon}>🏢</span>
             <div style={tcsNavStyles.logoTextGroup}>
@@ -47,7 +47,6 @@ function App() {
             </div>
           </Link>
 
-          {/* Main Navigation (Responsive via CSS classes) */}
           <nav className={mobileMenuOpen ? 'tcs-main-nav-mobile' : 'tcs-main-nav-desktop'} style={tcsNavStyles.mainNav}>
             <div
               style={tcsNavStyles.navItem}
@@ -83,7 +82,6 @@ function App() {
           </nav>
         </div>
 
-        {/* Mega Menu / Dropdown Panel */}
         {activeDropdown && (
           <div style={tcsNavStyles.megaMenu} onMouseLeave={() => setActiveDropdown(null)}>
             <div style={tcsNavStyles.megaMenuContent}>
@@ -94,6 +92,7 @@ function App() {
                     <Link to="/" style={tcsNavStyles.subLink} onClick={closeAll}>Home Dashboard</Link>
                     <Link to="/create-note" style={tcsNavStyles.subLink} onClick={closeAll}>Create New Note</Link>
                     <Link to="/all-note" style={tcsNavStyles.subLink} onClick={closeAll}>View All Notes</Link>
+                    <Link to="/chat" style={tcsNavStyles.subLink} onClick={closeAll}>Real-time Chat</Link>
                   </div>
                   <div style={tcsNavStyles.menuColumn}>
                     <h4 style={tcsNavStyles.columnHeading}>Short Notes</h4>
@@ -136,7 +135,6 @@ function App() {
         )}
       </header>
 
-      {/* Main App Content */}
       <main style={{ padding: '24px', maxWidth: '1200px', margin: '0 auto' }}>
         <Routes>
           <Route path="/" element={<Home />} />
@@ -158,6 +156,7 @@ function App() {
           <Route path="/video-library" element={<VideoListModal userId={userId} />} />
           <Route path="/live-stream" element={<LiveStreamComponent />} />
           <Route path="/adventure-studio" element={<MountainVideoStudioUI />} />
+          <Route path="/chat" element={<NoteChat />} />
           <Route path="*" element={<PageNotFound />} />
         </Routes>
       </main>
@@ -191,13 +190,8 @@ const tcsNavStyles: Record<string, React.CSSProperties> = {
     textDecoration: 'none',
     color: '#ffffff',
   },
-  logoIcon: {
-    fontSize: '24px',
-  },
-  logoTextGroup: {
-    display: 'flex',
-    flexDirection: 'column',
-  },
+  logoIcon: { fontSize: '24px' },
+  logoTextGroup: { display: 'flex', flexDirection: 'column' },
   logoTitle: {
     fontWeight: 800,
     fontSize: '15px',
@@ -217,16 +211,8 @@ const tcsNavStyles: Record<string, React.CSSProperties> = {
     fontSize: '26px',
     cursor: 'pointer',
   },
-  mainNav: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '32px',
-  },
-  navItem: {
-    cursor: 'pointer',
-    padding: '8px 0',
-    position: 'relative',
-  },
+  mainNav: { display: 'flex', alignItems: 'center', gap: '32px' },
+  navItem: { cursor: 'pointer', padding: '8px 0', position: 'relative' },
   navLinkText: {
     fontSize: '14px',
     fontWeight: 600,
@@ -235,10 +221,7 @@ const tcsNavStyles: Record<string, React.CSSProperties> = {
     alignItems: 'center',
     gap: '4px',
   },
-  caret: {
-    fontSize: '11px',
-    color: '#a1a1aa',
-  },
+  caret: { fontSize: '11px', color: '#a1a1aa' },
   megaMenu: {
     position: 'absolute',
     top: '100%',
@@ -258,11 +241,7 @@ const tcsNavStyles: Record<string, React.CSSProperties> = {
     gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
     gap: '32px',
   },
-  menuColumn: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '12px',
-  },
+  menuColumn: { display: 'flex', flexDirection: 'column', gap: '12px' },
   columnHeading: {
     fontSize: '12px',
     fontWeight: 700,
