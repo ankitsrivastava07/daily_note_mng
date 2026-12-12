@@ -1,19 +1,19 @@
-resilience4j:
-  bulkhead:
-    instances:
-      paymentServiceSemaphore:
-        maxConcurrentCalls: 10
-        maxWaitDuration: 200ms
-
-  thread-pool-bulkhead:
-    instances:
-      paymentServiceThreadPool:
-        maxThreadPoolSize: 8
-        coreThreadPoolSize: 4
-        queueCapacity: 20
-        keepAliveDuration: 1000ms
 
 spring:
+  application:
+    name: note-app
+
+  main:
+    lazy-initialization: true
+    banner-mode: off
+
+  jmx:
+    enabled: false
+
+  mvc:
+    servlet:
+      load-on-startup: 1
+
   kafka:
     bootstrap-servers: kafka-3d531255-ankitsrivastava7835-0580.b.aivencloud.com:12133
 
@@ -24,21 +24,38 @@ spring:
         org.apache.kafka.common.security.scram.ScramLoginModule required
         username="${KAFKA_USERNAME}"
         password="${KAFKA_PASSWORD}";
-      # Agar Aiven client cert auth chahiye toh neeche ke 4 lines uncomment karo:
-      # ssl.keystore.location: classpath:service.keystore.p12
-      # ssl.keystore.password: ${KAFKA_KEYSTORE_PASSWORD}
-      # ssl.keystore.type: PKCS12
-      # ssl.key.password: ${KAFKA_KEY_PASSWORD}
 
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
+
     consumer:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       group-id: note-collaboration-group
       auto-offset-reset: earliest
+
+server:
+  port: 9091
+  shutdown: immediate
+
+aws:
+  s3:
+    bucket-name: daily-note-document
+    region: ap-south-1
+  region: ap-south-1
+  websocket:
+    callback-url: https://pa6jf3rdwi.execute-api.ap-south-1.amazonaws.com/prod
+
 app:
-  kafka:
-    topics:
-      note-chat: dnm.collaboration.note-chat.v1
+  ws:
+    connections-table: dnm_note_ws_connections
+    messages-table: dnm_note_chat_messages
+    callback-endpoint: https://pa6jf3rdwi.execute-api.ap-south-1.amazonaws.com/prod
+
+kafka:
+  short-note-delete-event-topic-name: short-note-delete-event
+
+outbox:
+  scheduler:
+    enabled: ${OUTBOX_SCHEDULER_ENABLED:false}
