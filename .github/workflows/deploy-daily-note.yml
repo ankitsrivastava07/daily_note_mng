@@ -113,23 +113,26 @@ jobs:
           docker buildx imagetools inspect --raw \
             "$ECR_REGISTRY/dailynote:$IMAGE_TAG"
 
-      # 10. Deploy to AWS Lambda
+     
+      # 10. Deploy new image to Lambda $LATEST
       - name: Deploy to AWS Lambda
         env:
           ECR_REGISTRY: 446394402725.dkr.ecr.ap-south-1.amazonaws.com
           IMAGE_TAG: ${{ github.sha }}
         run: |
+          set -e
+
           aws lambda update-function-code \
-            --function-name daily_note_app \
-            --image-uri "$ECR_REGISTRY/dailynote:$IMAGE_TAG" \
-            --region ap-south-1
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --image-uri "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" \
+            --region "$AWS_REGION"
 
       # 11. Wait for Lambda deployment
       - name: Wait for Lambda deployment
         run: |
           aws lambda wait function-updated-v2 \
-            --function-name daily_note_app \
-            --region ap-south-1
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --region "$AWS_REGION"
 
       # 12. Verify deployed image
       - name: Verify deployed image
@@ -153,76 +156,61 @@ jobs:
 
           EXPECTED_URI="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPOSITORY}@${EXPECTED_DIGEST}"
 
-          echo "Expected image: $EXPECTED_URI"
-          echo "Deployed image: $DEPLOYED_URI"
+          echo "Expected: $EXPECTED_URI"
+          echo "Deployed: $DEPLOYED_URI"
 
-          if [ "$EXPECTED_URI" = "$DEPLOYED_URI" ]; then
-            echo "Lambda image verification successful."
-          else
-            echo "ERROR: Lambda image digest does not match."
-            exit 1
-          fi
+          test "$EXPECTED_URI" = "$DEPLOYED_URI"
 
-      # 13. Cleanup old ECR images
-      - name: Cleanup old ECR images
+      # 13. Publish new Lambda version
+      - name: Publish Lambda version
+        id: publish
         run: |
           set -e
 
-          echo "Getting currently deployed image..."
-
-          DEPLOYED_URI=$(aws lambda get-function \
+          VERSION=$(aws lambda publish-version \
             --function-name "$LAMBDA_FUNCTION_NAME" \
+            --description "GitHub deployment $GITHUB_SHA" \
             --region "$AWS_REGION" \
-            --query 'Code.ResolvedImageUri' \
+            --query 'Version' \
             --output text)
 
-          CURRENT_DIGEST="${DEPLOYED_URI##*@}"
+          echo "Published version: $VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-          if [ -z "$CURRENT_DIGEST" ] || [ "$CURRENT_DIGEST" = "None" ]; then
-            echo "ERROR: Could not identify deployed image."
-            exit 1
-          fi
+      # 14. Update production alias
+      - name: Update production alias
+        env:
+          NEW_VERSION: ${{ steps.publish.outputs.version }}
+        run: |
+          set -e
 
-          echo "Keeping deployed digest: $CURRENT_DIGEST"
+          aws lambda update-alias \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --name prod \
+            --function-version "$NEW_VERSION" \
+            --region "$AWS_REGION"
 
-          OLD_IMAGES=$(aws ecr list-images \
-            --repository-name "$ECR_REPOSITORY" \
+          echo "Production alias updated to version $NEW_VERSION"
+
+      # 15. Verify production alias
+      - name: Verify production alias
+        run: |
+          set -e
+
+          PROD_VERSION=$(aws lambda get-alias \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --name prod \
             --region "$AWS_REGION" \
-            --filter tagStatus=ANY \
-            --output json | jq -c \
-            --arg digest "$CURRENT_DIGEST" \
-            '[.imageIds[]
-              | select(.imageDigest != $digest)
-              | {imageDigest: .imageDigest}]
-              | unique_by(.imageDigest)')
+            --query 'FunctionVersion' \
+            --output text)
 
-          if [ "$OLD_IMAGES" != "[]" ]; then
-            echo "Deleting old ECR images..."
+          echo "Production version: $PROD_VERSION"
 
-            echo "$OLD_IMAGES" | jq .
+          test "$PROD_VERSION" = "${{ steps.publish.outputs.version }}"
 
-            aws ecr batch-delete-image \
-              --repository-name "$ECR_REPOSITORY" \
-              --region "$AWS_REGION" \
-              --image-ids "$OLD_IMAGES"
-
-            echo "Old images cleanup completed."
-          else
-            echo "No old images found."
-          fi
-
-          echo "Remaining image count:"
-
-          aws ecr describe-images \
-            --repository-name "$ECR_REPOSITORY" \
-            --region "$AWS_REGION" \
-            --query 'length(imageDetails)' \
-            --output text
-
-      # 14. Deployment completed
+      # 16. Deployment completed
       - name: Deployment completed
         run: |
-          echo "======================================"
-          echo "Daily Note Deployment SUCCESS"
-          echo "Only current Lambda image retained."
-          echo "======================================"
+          echo "Daily Note deployment successful."
+          echo "Production alias updated."
+          echo "ECR images preserved for safe rollback."
