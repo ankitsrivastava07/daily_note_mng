@@ -3,7 +3,7 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
-                             https://maven.apache.org/xsd/maven-4.0.0.xsd">
+         https://maven.apache.org/xsd/maven-4.0.0.xsd">
 
     <modelVersion>4.0.0</modelVersion>
 
@@ -29,7 +29,6 @@
     <!-- AWS Dependency Management -->
     <dependencyManagement>
         <dependencies>
-
             <dependency>
                 <groupId>io.awspring.cloud</groupId>
                 <artifactId>spring-cloud-aws-dependencies</artifactId>
@@ -37,107 +36,49 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
-
         </dependencies>
     </dependencyManagement>
 
     <dependencies>
 
-        <dependency>
-            <groupId>org.springframework.kafka</groupId>
-            <artifactId>spring-kafka</artifactId>
-        </dependency>
-
-        <!-- =====================================================
-             Spring Web
-             ===================================================== -->
-
+        <!-- Spring Web -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
 
-        <!-- =====================================================
-             AWS S3
-             ADDED - required for:
-             software.amazon.awssdk.services.s3.*
-             ===================================================== -->
+       <!-- &lt;!&ndash; Spring Boot Actuator: Lambda health checks &ndash;&gt;
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>-->
 
+        <!-- Kafka -->
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
+        </dependency>
+
+        <!-- AWS S3 -->
         <dependency>
             <groupId>io.awspring.cloud</groupId>
             <artifactId>spring-cloud-aws-starter-s3</artifactId>
         </dependency>
 
-        <!-- =====================================================
-             AWS DynamoDB
-             ===================================================== -->
-
+        <!-- AWS DynamoDB -->
         <dependency>
             <groupId>io.awspring.cloud</groupId>
             <artifactId>spring-cloud-aws-starter-dynamodb</artifactId>
         </dependency>
 
-
-        <!-- =====================================================
-             AWS Secrets Manager
-             ===================================================== -->
-
-        <!--  <dependency>
-              <groupId>io.awspring.cloud</groupId>
-              <artifactId>spring-cloud-aws-starter-secrets-manager</artifactId>
-          </dependency>-->
-        <!--  <dependency>
-              <groupId>io.github.resilience4j</groupId>
-              <artifactId>resilience4j-spring-boot4</artifactId>
-              <version>2.4.0</version>
-          </dependency>
-
-          <dependency>
-              <groupId>com.bucket4j</groupId>
-              <artifactId>bucket4j-core</artifactId>
-              <version>8.10.1</version>
-          </dependency>-->
-
-        <!-- =====================================================
-             Java Date/Time JSON Support
-             Currently disabled - preserved
-             ===================================================== -->
-
-        <!--
-        <dependency>
-            <groupId>com.fasterxml.jackson.datatype</groupId>
-            <artifactId>jackson-datatype-jsr310</artifactId>
-        </dependency>
-        -->
-
-        <!--    &lt;!&ndash; AWS SDK v2 S3 Dependency &ndash;&gt;
-            <dependency>
-                <groupId>software.amazon.awssdk</groupId>
-                <artifactId>s3</artifactId>
-                <version>2.20.26</version> &lt;!&ndash; Ya jo version tera baaki AWS SDK use kar raha hai &ndash;&gt;
-            </dependency>-->
-        <!-- =====================================================
-             Testing
-             Currently disabled - preserved
-             ===================================================== -->
-
-        <!--
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-test</artifactId>
-            <scope>test</scope>
-        </dependency>
-        -->
     </dependencies>
 
     <build>
         <plugins>
-
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>
-
         </plugins>
     </build>
 

@@ -1,4 +1,12 @@
+
 spring:
+  application:
+    name: documents
+
+  main:
+    lazy-initialization: true
+    banner-mode: off
+
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
 
@@ -9,13 +17,38 @@ spring:
         org.apache.kafka.common.security.scram.ScramLoginModule required
         username="${KAFKA_USERNAME}"
         password="${KAFKA_PASSWORD}";
-      # Agar Aiven client cert auth chahiye toh neeche ke 4 lines uncomment karo:
-      # ssl.keystore.location: classpath:service.keystore.p12
-      # ssl.keystore.password: ${KAFKA_KEYSTORE_PASSWORD}
-      # ssl.keystore.type: PKCS12
-      # ssl.key.password: ${KAFKA_KEY_PASSWORD}
+
     consumer:
       group-id: health-check-group
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+server:
+  port: 8080
+  shutdown: immediate
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
+aws:
+  s3:
+    region: ${AWS_S3_REGION}
+    bucket-name: ${AWS_S3_BUCKET_NAME}
+    bucket-name-doc: ${AWS_S3_BUCKET_NAME_DOC}
+    document-folder: documents/
+    daily_note/dms: ${AWS_S3_DAILY_NOTE_DMS}
+    daily_note/dms/image: ${AWS_S3_DAILY_NOTE_DMS_IMAGE:daily_note/dms/image}
+    daily_note/dms/doc: ${AWS_S3_DAILY_NOTE_DMS_DOC:daily_note/dms/doc}
+
+kafka:
+  short-note-delete-event-topic-name: short-note-delete-event
