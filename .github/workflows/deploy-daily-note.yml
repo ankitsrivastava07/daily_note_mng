@@ -208,9 +208,70 @@ jobs:
 
           test "$PROD_VERSION" = "${{ steps.publish.outputs.version }}"
 
-      # 16. Deployment completed
-      - name: Deployment completed
+          # 16. Delete ECR images not used by any Lambda version
+      - name: Cleanup unused ECR images
         run: |
-          echo "Daily Note deployment successful."
-          echo "Production alias updated."
-          echo "ECR images preserved for safe rollback."
+          set -euo pipefail
+
+          echo "Checking all Lambda versions for ECR image references..."
+
+          # Get all Lambda functions and published versions
+          FUNCTIONS_JSON=$(aws lambda list-functions \
+            --function-version ALL \
+            --region "$AWS_REGION" \
+            --output json)
+
+          # Collect image digests currently referenced by Lambda
+          declare -A IN_USE_DIGESTS
+
+          while IFS= read -r FUNCTION_ARN; do
+
+            [ -z "$FUNCTION_ARN" ] && continue
+
+            echo "Checking: $FUNCTION_ARN"
+
+            IMAGE_URI=$(aws lambda get-function \
+              --function-name "$FUNCTION_ARN" \
+              --region "$AWS_REGION" \
+              --query 'Code.ResolvedImageUri' \
+              --output text) || {
+                echo "ERROR: Could not inspect $FUNCTION_ARN. Aborting cleanup."
+                exit 1
+              }
+
+            if [[ "$IMAGE_URI" == "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$ECR_REPOSITORY@"* ]]; then
+              DIGEST="${IMAGE_URI##*@}"
+              IN_USE_DIGESTS["$DIGEST"]=1
+              echo "Image in use: $DIGEST"
+            fi
+
+          done < <(
+            echo "$FUNCTIONS_JSON" | jq -r '
+              .Functions[]
+              | select(.PackageType == "Image")
+              | .FunctionArn
+            ')
+
+          # List images in the target ECR repository
+          IMAGE_DIGESTS=$(aws ecr describe-images \
+            --repository-name "$ECR_REPOSITORY" \
+            --region "$AWS_REGION" \
+            --query 'imageDetails[].imageDigest' \
+            --output text)
+
+          for DIGEST in $IMAGE_DIGESTS; do
+
+            if [[ -n "${IN_USE_DIGESTS[$DIGEST]+yes}" ]]; then
+              echo "KEEP: $DIGEST (used by Lambda)"
+            else
+              echo "DELETE: $DIGEST (not referenced by scanned Lambda versions)"
+
+              aws ecr batch-delete-image \
+                --repository-name "$ECR_REPOSITORY" \
+                --image-ids imageDigest="$DIGEST" \
+                --region "$AWS_REGION"
+            fi
+
+          done
+
+          echo "ECR cleanup completed."
