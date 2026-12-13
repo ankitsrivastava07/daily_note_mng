@@ -1,6 +1,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { apiFetch } from "../service/apiFetch";
 import "./CSS/GetAllShortNotes.css";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
@@ -48,7 +49,10 @@ function GetAllShortNotes() {
     const [selectedNote, setSelectedNote] = useState<ShortNote | null>(null);
     const [deleteError, setDeleteError] = useState("");
 
-    const userId = localStorage.getItem("userid") || "ankit0397";
+    const userId =
+        localStorage.getItem("userId") ||
+        localStorage.getItem("userid") ||
+        "";
 
     // Fetch short notes
     const fetchShortNotes = useCallback(
@@ -72,7 +76,7 @@ function GetAllShortNotes() {
                         `&lastKey=${encodeURIComponent(JSON.stringify(cursor))}`;
                 }
 
-                const response = await fetch(url, {
+                const response = await apiFetch(url, {
                     method: "GET",
                     headers: {
                         userid: userId,
@@ -226,7 +230,7 @@ function GetAllShortNotes() {
         setDeleteError("");
 
         try {
-            const response = await fetch(
+            const response = await apiFetch(
                 `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(noteId)}`,
                 {
                     method: "DELETE",

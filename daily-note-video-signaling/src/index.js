@@ -1,3 +1,4 @@
+const { randomUUID } = require("crypto");
 
 const {
     DynamoDBClient
@@ -8,7 +9,8 @@ const {
     PutCommand,
     GetCommand,
     DeleteCommand,
-    QueryCommand
+    QueryCommand,
+    UpdateCommand
 } = require("@aws-sdk/lib-dynamodb");
 
 const {
@@ -17,71 +19,109 @@ const {
 } = require("@aws-sdk/client-apigatewaymanagementapi");
 
 const dynamoClient = new DynamoDBClient({});
-const documentClient = DynamoDBDocumentClient.from(dynamoClient);
 
-const TABLE_NAME = process.env.CONNECTIONS_TABLE || "dnm_video_call_connections";
+const dynamoDB = DynamoDBDocumentClient.from(dynamoClient);
 
-let apiGatewayClient;
+const TABLE_NAME =
+    process.env.CONNECTIONS_TABLE || "dnm_video_call_connections";
 
-function getApiGatewayClient(event) {
-    if (!apiGatewayClient) {
-        const domainName = event.requestContext.domainName;
-        const stage = event.requestContext.stage;
+const VIDEO_WS_URL =
+    "wss://0fr7wdj3kj.execute-api.ap-south-1.amazonaws.com/prod";
 
-        apiGatewayClient = new ApiGatewayManagementApiClient({
-            endpoint: `https://${domainName}/${stage}`
-        });
-    }
-
-    return apiGatewayClient;
-}
-
-function logInfo(message, details = {}) {
+function logInfo(message, data = {}) {
     console.log(JSON.stringify({
         level: "INFO",
         message,
-        details,
+        ...data,
         timestamp: new Date().toISOString()
     }));
 }
 
-function getAuthenticatedUserId(event) {
-    const authorizer = event.requestContext.authorizer;
+function getManagementClient(event) {
+    const domainName = event.requestContext.domainName;
+    const stage = event.requestContext.stage;
 
-    // JWT authorizer claims
-    const claims = authorizer?.jwt?.claims || authorizer?.claims;
+    return new ApiGatewayManagementApiClient({
+        endpoint: `https://${domainName}/${stage}`
+    });
+}
 
-    return claims?.sub || claims?.username || null;
+async function getConnection(connectionId) {
+    const result = await dynamoDB.send(
+        new GetCommand({
+            TableName: TABLE_NAME,
+            Key: { connectionId }
+        })
+    );
+
+    return result.Item;
+}
+
+async function findUserConnections(userId) {
+    const result = await dynamoDB.send(
+        new QueryCommand({
+            TableName: TABLE_NAME,
+            IndexName: "userId-index",
+            KeyConditionExpression: "userId = :userId",
+            ExpressionAttributeValues: {
+                ":userId": userId
+            }
+        })
+    );
+
+    return result.Items || [];
+}
+
+async function sendMessage(event, connectionId, message) {
+    const client = getManagementClient(event);
+
+    try {
+        await client.send(
+            new PostToConnectionCommand({
+                ConnectionId: connectionId,
+                Data: Buffer.from(JSON.stringify(message))
+            })
+        );
+
+        logInfo("WebSocket message sent", { connectionId });
+
+    } catch (error) {
+        if (error.name === "GoneException") {
+            logInfo("Removing stale connection", { connectionId });
+
+            await dynamoDB.send(
+                new DeleteCommand({
+                    TableName: TABLE_NAME,
+                    Key: { connectionId }
+                })
+            );
+
+            return;
+        }
+
+        throw error;
+    }
 }
 
 async function connect(event) {
     const connectionId = event.requestContext.connectionId;
-    const userId = getAuthenticatedUserId(event);
+    const userId = `guest-${randomUUID()}`;
 
-    if (!userId) {
-        logInfo("WebSocket connection rejected: missing authenticated user");
-        return {
-            statusCode: 401,
-            body: "Unauthorized"
-        };
-    }
+    const ttl = Math.floor(Date.now() / 1000) + 86400;
 
-    const connectedAt = new Date().toISOString();
+    await dynamoDB.send(
+        new PutCommand({
+            TableName: TABLE_NAME,
+            Item: {
+                connectionId,
+                userId,
+                connectedAt: new Date().toISOString(),
+                ttl
+            }
+        })
+    );
 
-    await documentClient.send(new PutCommand({
-        TableName: TABLE_NAME,
-        Item: {
-            connectionId,
-            userId,
-            connectedAt,
-            ttl: Math.floor(Date.now() / 1000) + 86400
-        }
-    }));
-
-    logInfo("Video WebSocket connected", {
-        connectionId,
-        userId
-    });
+    logInfo("Guest connected", { connectionId, userId });
 
     return {
         statusCode: 200,
@@ -92,16 +132,28 @@ async function connect(event) {
 async function disconnect(event) {
     const connectionId = event.requestContext.connectionId;
 
-    await documentClient.send(new DeleteCommand({
-        TableName: TABLE_NAME,
-        Key: {
-            connectionId
-        }
-    }));
+    const connection = await getConnection(connectionId);
 
-    logInfo("Video WebSocket disconnected", {
-        connectionId
-    });
+    if (connection && connection.peerConnectionId) {
+        await dynamoDB.send(
+            new UpdateCommand({
+                TableName: TABLE_NAME,
+                Key: {
+                    connectionId: connection.peerConnectionId
+                },
+                UpdateExpression: "REMOVE callId, peerConnectionId"
+            })
+        );
+    }
+
+    await dynamoDB.send(
+        new DeleteCommand({
+            TableName: TABLE_NAME,
+            Key: { connectionId }
+        })
+    );
+
+    logInfo("Guest disconnected", { connectionId });
 
     return {
         statusCode: 200,
@@ -109,77 +161,57 @@ async function disconnect(event) {
     };
 }
 
-async function getConnection(connectionId) {
-    const result = await documentClient.send(new GetCommand({
-        TableName: TABLE_NAME,
-        Key: {
-            connectionId
+async function clearCall(connectionId, peerConnectionId) {
+    const connectionIds = [connectionId, peerConnectionId];
+
+    for (const id of connectionIds) {
+        if (!id) {
+            continue;
         }
-    }));
 
-    return result.Item;
-}
-
-async function findUserConnection(userId) {
-    const result = await documentClient.send(new QueryCommand({
-        TableName: TABLE_NAME,
-        IndexName: "userId-index",
-        KeyConditionExpression: "userId = :userId",
-        ExpressionAttributeValues: {
-            ":userId": userId
-        }
-    }));
-
-    return result.Items || [];
-}
-
-async function sendToConnection(event, connectionId, message) {
-    const client = getApiGatewayClient(event);
-
-    try {
-        await client.send(new PostToConnectionCommand({
-            ConnectionId: connectionId,
-            Data: Buffer.from(JSON.stringify(message))
-        }));
-
-        logInfo("Video signaling message delivered", {
-            connectionId,
-            eventType: message.event
-        });
-    } catch (error) {
-        if (error.name === "GoneException") {
-            await documentClient.send(new DeleteCommand({
+        await dynamoDB.send(
+            new UpdateCommand({
                 TableName: TABLE_NAME,
-                Key: {
-                    connectionId
-                }
-            }));
-
-            logInfo("Stale video connection removed", {
-                connectionId
-            });
-
-            return;
-        }
-
-        throw error;
+                Key: { connectionId: id },
+                UpdateExpression: "REMOVE callId, peerConnectionId"
+            })
+        );
     }
+
+    logInfo("Call connections cleared", {
+        connectionId,
+        peerConnectionId
+    });
 }
 
-async function signaling(event) {
+async function handleSignaling(event, body) {
     const connectionId = event.requestContext.connectionId;
+
     const sender = await getConnection(connectionId);
 
     if (!sender) {
         return {
-            statusCode: 401,
-            body: "Connection not registered"
+            statusCode: 404,
+            body: "Connection not found"
         };
     }
 
-    const body = JSON.parse(event.body || "{}");
+    const action = body.action;
 
-    const allowedEvents = [
+    // Client sends REGISTER after WebSocket opens.
+    if (action === "REGISTER") {
+        await sendMessage(event, connectionId, {
+            event: "CONNECTED",
+            userId: sender.userId
+        });
+
+        return {
+            statusCode: 200,
+            body: "Registered"
+        };
+    }
+
+    const allowedActions = [
         "CALL_INITIATE",
         "CALL_ACCEPT",
         "CALL_REJECT",
@@ -189,128 +221,185 @@ async function signaling(event) {
         "CALL_END"
     ];
 
-    if (!allowedEvents.includes(body.event)) {
+    if (!allowedActions.includes(action)) {
         return {
             statusCode: 400,
-            body: "Invalid signaling event"
+            body: "Invalid action"
         };
     }
 
-    if (!body.receiverId || typeof body.receiverId !== "string") {
+    // Initiate a new call.
+    if (action === "CALL_INITIATE") {
+        if (!body.receiverId) {
+            return {
+                statusCode: 400,
+                body: "receiverId is required"
+            };
+        }
+
+        if (body.receiverId === sender.userId) {
+            return {
+                statusCode: 400,
+                body: "Cannot call yourself"
+            };
+        }
+
+        if (sender.callId) {
+            return {
+                statusCode: 409,
+                body: "You are already in a call"
+            };
+        }
+
+        const receiverConnections =
+            await findUserConnections(body.receiverId);
+
+        const receiver = receiverConnections.find(
+            item => item.connectionId !== connectionId && !item.callId
+        );
+
+        if (!receiver) {
+            return {
+                statusCode: 404,
+                body: "Receiver is not available"
+            };
+        }
+
+        const callId = randomUUID();
+
+        await dynamoDB.send(
+            new UpdateCommand({
+                TableName: TABLE_NAME,
+                Key: { connectionId },
+                UpdateExpression:
+                    "SET callId = :callId, peerConnectionId = :peerId",
+                ExpressionAttributeValues: {
+                    ":callId": callId,
+                    ":peerId": receiver.connectionId
+                }
+            })
+        );
+
+        await dynamoDB.send(
+            new UpdateCommand({
+                TableName: TABLE_NAME,
+                Key: {
+                    connectionId: receiver.connectionId
+                },
+                UpdateExpression:
+                    "SET callId = :callId, peerConnectionId = :peerId",
+                ExpressionAttributeValues: {
+                    ":callId": callId,
+                    ":peerId": connectionId
+                }
+            })
+        );
+
+        await sendMessage(event, receiver.connectionId, {
+            event: "INCOMING_CALL",
+            callId,
+            senderId: sender.userId,
+            senderConnectionId: connectionId,
+            payload: body.payload || null
+        });
+
+        logInfo("Call initiated", {
+            callId,
+            senderId: sender.userId,
+            receiverId: body.receiverId
+        });
+
         return {
-            statusCode: 400,
-            body: "receiverId is required"
+            statusCode: 200,
+            body: "Call initiated"
         };
     }
 
-    if (body.receiverId === sender.userId) {
+    if (!sender.callId || !sender.peerConnectionId) {
         return {
             statusCode: 400,
-            body: "Cannot send a call event to yourself"
+            body: "No active call"
         };
     }
 
-    if (body.event === "CALL_INITIATE" && !body.roomId) {
+    if (body.callId !== sender.callId) {
         return {
-            statusCode: 400,
-            body: "roomId is required"
+            statusCode: 403,
+            body: "Invalid callId"
         };
     }
 
-    if (body.event === "CALL_INITIATE" && body.roomId.length > 128) {
-        return {
-            statusCode: 400,
-            body: "Invalid roomId"
-        };
-    }
+    const peerConnectionId = sender.peerConnectionId;
 
-    const receiverConnections = await findUserConnection(body.receiverId);
+    const peer = await getConnection(peerConnectionId);
 
-    if (receiverConnections.length === 0) {
+    if (!peer) {
+        await clearCall(connectionId, peerConnectionId);
+
         return {
             statusCode: 404,
-            body: "Receiver is not connected"
+            body: "Peer connection not found"
         };
     }
 
     const outgoingMessage = {
-        event: body.event,
+        event: action,
+        callId: sender.callId,
         senderId: sender.userId,
-        roomId: body.roomId || null,
-        callId: body.callId || null,
         payload: body.payload || null
     };
 
-    for (const receiver of receiverConnections) {
-        if (receiver.connectionId === connectionId) {
-            continue;
-        }
+    await sendMessage(event, peerConnectionId, outgoingMessage);
 
-        await sendToConnection(
-            event,
-            receiver.connectionId,
-            outgoingMessage
-        );
-    }
-
-    logInfo("Video signaling event processed", {
-        senderId: sender.userId,
-        receiverId: body.receiverId,
-        eventType: body.event
+    logInfo("Signaling event forwarded", {
+        action,
+        callId: sender.callId,
+        senderId: sender.userId
     });
+
+    if (action === "CALL_REJECT" || action === "CALL_END") {
+        await clearCall(connectionId, peerConnectionId);
+    }
 
     return {
         statusCode: 200,
-        body: "Message delivered"
+        body: "Message sent"
     };
 }
 
 exports.handler = async (event) => {
     const routeKey = event.requestContext.routeKey;
-    const startedAt = Date.now();
+    const connectionId = event.requestContext.connectionId;
 
-    logInfo("Video signaling request received", {
+    logInfo("WebSocket event received", {
         routeKey,
-        connectionId: event.requestContext.connectionId
+        connectionId
     });
 
     try {
-        let response;
-
-        switch (routeKey) {
-            case "$connect":
-                response = await connect(event);
-                break;
-
-            case "$disconnect":
-                response = await disconnect(event);
-                break;
-
-            case "$default":
-                response = await signaling(event);
-                break;
-
-            default:
-                response = {
-                    statusCode: 400,
-                    body: "Unsupported route"
-                };
+        if (routeKey === "$connect") {
+            return await connect(event);
         }
 
-        logInfo("Video signaling request completed", {
-            routeKey,
-            statusCode: response.statusCode,
-            elapsedMs: Date.now() - startedAt
-        });
+        if (routeKey === "$disconnect") {
+            return await disconnect(event);
+        }
 
-        return response;
+        if (routeKey === "$default") {
+            const body = JSON.parse(event.body || "{}");
+            return await handleSignaling(event, body);
+        }
+
+        return {
+            statusCode: 400,
+            body: "Unsupported route"
+        };
 
     } catch (error) {
-        logInfo("Video signaling request failed", {
+        logInfo("WebSocket handler failed", {
             routeKey,
-            errorName: error.name,
-            errorMessage: error.message,
-            elapsedMs: Date.now() - startedAt
+            connectionId,
+            errorMessage: error.message
         });
 
         return {

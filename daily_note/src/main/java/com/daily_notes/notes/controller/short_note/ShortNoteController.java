@@ -16,7 +16,6 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/short-note")
 public class ShortNoteController {
-
     private final ShortNoteService shortNoteService;
 
     public ShortNoteController(ShortNoteService shortNoteService) {
@@ -31,7 +30,8 @@ public class ShortNoteController {
     }
 
     @GetMapping("/{shortNoteId}")
-    public ResponseEntity<?> getShortNoteById(@RequestHeader String userId, @PathVariable String shortNoteId) {
+    public ResponseEntity<?> getShortNoteById(@RequestHeader String userId,
+                                              @PathVariable String shortNoteId) {
         return new ResponseEntity<>(shortNoteService.getShortNoteById(userId, shortNoteId), HttpStatus.OK);
     }
 
@@ -40,13 +40,14 @@ public class ShortNoteController {
             @RequestHeader String userId,
             @RequestParam(defaultValue = "10") Integer limit,
             @RequestParam(required = false) String lastKey) {
-
         Map<String, AttributeValue> decodedKey = null;
         if (lastKey != null && !lastKey.isEmpty()) {
             try {
 
-                Map<String, String> rawMap = new ObjectMapper().readValue(lastKey, new TypeReference<Map<String, String>>() {
-                });
+                Map<String, String> rawMap = new ObjectMapper()
+                        .readValue(lastKey,
+                                new TypeReference<Map<String, String>>() {
+                                });
                 decodedKey = new HashMap<>();
                 for (Map.Entry<String, String> entry : rawMap.entrySet()) {
                     decodedKey.put(entry.getKey(), AttributeValue.builder().s(entry.getValue()).build());
@@ -57,7 +58,6 @@ public class ShortNoteController {
         }
 
         var page = shortNoteService.getAllShortNotes(userId, limit, decodedKey);
-
         Map<String, Object> result = new HashMap<>();
         result.put("items", page.items());
         if (page.lastEvaluatedKey() != null && !page.lastEvaluatedKey().isEmpty()) {
@@ -82,7 +82,6 @@ public class ShortNoteController {
     public ResponseEntity<ApiResponse> handleShortNoteUpdateRequest(@RequestHeader String userId,
                                                                     @PathVariable String shortNoteId,
                                                                     @RequestParam Integer attachment) {
-
         return new ResponseEntity<>(shortNoteService
                 .handleShortNoteUpdateRequest(userId, shortNoteId, attachment),
                 HttpStatus.OK);

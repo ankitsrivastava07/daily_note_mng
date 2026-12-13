@@ -1,3 +1,4 @@
+/*
 package com.daily_notes.notes.config;
 
 import jakarta.servlet.FilterChain;
@@ -59,4 +60,4 @@ public class HeaderNormalizationFilter extends OncePerRequestFilter {
 
         filterChain.doFilter(wrappedRequest, response);
     }
-}
+}*/
