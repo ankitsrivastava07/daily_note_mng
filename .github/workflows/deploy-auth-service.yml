@@ -1,0 +1,272 @@
+name: Deploy Authentication Service
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "authentication-service/**"
+      - ".github/workflows/deploy-auth-service.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: authentication-service-deployment
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-south-1
+  AWS_ACCOUNT_ID: "446394402725"
+  ECR_REPOSITORY: authentication-service
+  LAMBDA_FUNCTION_NAME: authentication_service
+
+jobs:
+  build-and-push:
+    name: Build and Deploy Authentication Service
+    runs-on: ubuntu-latest
+
+    steps:
+
+      # 1. Checkout repository
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Set up Java 17
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      # 3. Build Spring Boot application
+      - name: Build Spring Boot application
+        working-directory: authentication-service
+        run: |
+          mvn clean package -DskipTests
+
+      # 4. Configure AWS credentials
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ECR_ACCESSKEY }}
+          aws-secret-access-key: ${{ secrets.AWS_ECR_SECRET_KEY }}
+          aws-region: ap-south-1
+
+      # 5. Check Lambda architecture
+      - name: Check Lambda architecture
+        id: architecture
+        run: |
+          ARCH=$(aws lambda get-function-configuration \
+            --function-name authentication_service \
+            --region ap-south-1 \
+            --query 'Architectures[0]' \
+            --output text)
+
+          echo "Lambda architecture: $ARCH"
+
+          if [ "$ARCH" = "x86_64" ]; then
+            echo "platform=linux/amd64" >> "$GITHUB_OUTPUT"
+          elif [ "$ARCH" = "arm64" ]; then
+            echo "platform=linux/arm64" >> "$GITHUB_OUTPUT"
+          else
+            echo "Unsupported Lambda architecture: $ARCH"
+            exit 1
+          fi
+
+      # 6. Login to Amazon ECR
+      - name: Login to Amazon ECR
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # 7. Setup Docker Buildx
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # 8. Build and Push Docker Image
+      - name: Build and Push Docker Image
+        env:
+          ECR_REGISTRY: 446394402725.dkr.ecr.ap-south-1.amazonaws.com
+          IMAGE_TAG: ${{ github.sha }}
+          PLATFORM: ${{ steps.architecture.outputs.platform }}
+        run: |
+          docker buildx build \
+            --platform "$PLATFORM" \
+            --provenance=false \
+            --sbom=false \
+            --output "type=image,name=$ECR_REGISTRY/authentication-service:$IMAGE_TAG,push=true,oci-mediatypes=false,compression=gzip" \
+            -f authentication-service/Dockerfile \
+            authentication-service
+
+      # 9. Verify ECR image manifest
+      - name: Verify ECR image manifest
+        env:
+          ECR_REGISTRY: 446394402725.dkr.ecr.ap-south-1.amazonaws.com
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker buildx imagetools inspect \
+            "$ECR_REGISTRY/authentication-service:$IMAGE_TAG"
+
+          docker buildx imagetools inspect --raw \
+            "$ECR_REGISTRY/authentication-service:$IMAGE_TAG"
+
+      # 10. Deploy new image to Lambda $LATEST
+      - name: Deploy to AWS Lambda
+        env:
+          ECR_REGISTRY: 446394402725.dkr.ecr.ap-south-1.amazonaws.com
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -e
+
+          aws lambda update-function-code \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --image-uri "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" \
+            --region "$AWS_REGION"
+
+      # 11. Wait for Lambda deployment
+      - name: Wait for Lambda deployment
+        run: |
+          aws lambda wait function-updated-v2 \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --region "$AWS_REGION"
+
+      # 12. Verify deployed image
+      - name: Verify deployed image
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -e
+
+          EXPECTED_DIGEST=$(aws ecr describe-images \
+            --repository-name "$ECR_REPOSITORY" \
+            --image-ids imageTag="$IMAGE_TAG" \
+            --region "$AWS_REGION" \
+            --query 'imageDetails[0].imageDigest' \
+            --output text)
+
+          DEPLOYED_URI=$(aws lambda get-function \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --region "$AWS_REGION" \
+            --query 'Code.ResolvedImageUri' \
+            --output text)
+
+          EXPECTED_URI="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPOSITORY}@${EXPECTED_DIGEST}"
+
+          echo "Expected: $EXPECTED_URI"
+          echo "Deployed: $DEPLOYED_URI"
+
+          test "$EXPECTED_URI" = "$DEPLOYED_URI"
+
+      # 13. Publish new Lambda version
+      - name: Publish Lambda version
+        id: publish
+        run: |
+          set -e
+
+          VERSION=$(aws lambda publish-version \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --description "GitHub deployment $GITHUB_SHA" \
+            --region "$AWS_REGION" \
+            --query 'Version' \
+            --output text)
+
+          echo "Published version: $VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      # 14. Update production alias
+      - name: Update production alias
+        env:
+          NEW_VERSION: ${{ steps.publish.outputs.version }}
+        run: |
+          set -e
+
+          aws lambda update-alias \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --name prod \
+            --function-version "$NEW_VERSION" \
+            --region "$AWS_REGION"
+
+          echo "Production alias updated to version $NEW_VERSION"
+
+      # 15. Verify production alias
+      - name: Verify production alias
+        run: |
+          set -e
+
+          PROD_VERSION=$(aws lambda get-alias \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --name prod \
+            --region "$AWS_REGION" \
+            --query 'FunctionVersion' \
+            --output text)
+
+          echo "Production version: $PROD_VERSION"
+
+          test "$PROD_VERSION" = "${{ steps.publish.outputs.version }}"
+
+      # 16. Delete ECR images not used by any Lambda version
+      - name: Cleanup unused ECR images
+        run: |
+          set -euo pipefail
+
+          echo "Checking all Lambda versions for ECR image references..."
+
+          FUNCTIONS_JSON=$(aws lambda list-functions \
+            --function-version ALL \
+            --region "$AWS_REGION" \
+            --output json)
+
+          declare -A IN_USE_DIGESTS
+
+          while IFS= read -r FUNCTION_ARN; do
+
+            [ -z "$FUNCTION_ARN" ] && continue
+
+            echo "Checking: $FUNCTION_ARN"
+
+            IMAGE_URI=$(aws lambda get-function \
+              --function-name "$FUNCTION_ARN" \
+              --region "$AWS_REGION" \
+              --query 'Code.ResolvedImageUri' \
+              --output text) || {
+                echo "ERROR: Could not inspect $FUNCTION_ARN. Aborting cleanup."
+                exit 1
+              }
+
+            if [[ "$IMAGE_URI" == "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$ECR_REPOSITORY@"* ]]; then
+              DIGEST="${IMAGE_URI##*@}"
+              IN_USE_DIGESTS["$DIGEST"]=1
+              echo "Image in use: $DIGEST"
+            fi
+
+          done < <(
+            echo "$FUNCTIONS_JSON" | jq -r '
+              .Functions[]
+              | select(.PackageType == "Image")
+              | .FunctionArn
+            ')
+
+          IMAGE_DIGESTS=$(aws ecr describe-images \
+            --repository-name "$ECR_REPOSITORY" \
+            --region "$AWS_REGION" \
+            --query 'imageDetails[].imageDigest' \
+            --output text)
+
+          for DIGEST in $IMAGE_DIGESTS; do
+
+            if [[ -n "${IN_USE_DIGESTS[$DIGEST]+yes}" ]]; then
+              echo "KEEP: $DIGEST (used by Lambda)"
+            else
+              echo "DELETE: $DIGEST (not referenced by scanned Lambda versions)"
+
+              aws ecr batch-delete-image \
+                --repository-name "$ECR_REPOSITORY" \
+                --image-ids imageDigest="$DIGEST" \
+                --region "$AWS_REGION"
+            fi
+
+          done
+
+          echo "ECR cleanup completed."
