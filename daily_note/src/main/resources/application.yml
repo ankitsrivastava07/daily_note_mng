@@ -1,7 +1,20 @@
-
 spring:
+  data:
+    redis:
+      host: redis-17741.c305.ap-south-1-1.ec2.cloud.redislabs.com
+      port: 17741
+      username: default
+      password: ${REDIS_PASSWORD}
+      ssl:
+        enabled: false
   application:
     name: note-app
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: http://localhost:9098/.well-known/jwks.json
 
   main:
     lazy-initialization: true
@@ -48,6 +61,12 @@ aws:
     callback-url: https://pa6jf3rdwi.execute-api.ap-south-1.amazonaws.com/prod
 
 app:
+  cors:
+    origins:
+      - "http://localhost:5173"
+      - "http://localhost:3000"
+      - "https://daily-note-mng.vercel.app"
+
   ws:
     connections-table: dnm_note_ws_connections
     messages-table: dnm_note_chat_messages
@@ -59,3 +78,9 @@ kafka:
 outbox:
   scheduler:
     enabled: ${OUTBOX_SCHEDULER_ENABLED:false}
+logging:
+  level:
+    org.springframework.security: TRACE
+    org.springframework.security.oauth2: TRACE
+    org.springframework.security.oauth2.server.resource: TRACE
+    org.springframework.security.oauth2.jwt: TRACE
