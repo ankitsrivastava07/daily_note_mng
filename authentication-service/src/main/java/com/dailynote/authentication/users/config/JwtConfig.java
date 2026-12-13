@@ -25,7 +25,7 @@ import java.util.Base64;
 @Configuration
 public class JwtConfig {
 
-    @Value("${app.security.jwt.private-key}")
+    @Value("${JWT_PRIVATE_KEY}")
     private String privateKeyPath;
 
     @Value("${app.security.jwt.public-key}")
