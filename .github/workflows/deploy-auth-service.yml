@@ -15,7 +15,6 @@ env:
   AWS_ACCOUNT_ID: '446394402725'
   ECR_REPOSITORY: authentication-service
   LAMBDA_FUNCTION_NAME: authentication_service
-  LAMBDA_ALIAS: prod
 
 jobs:
   build-and-deploy:
@@ -24,7 +23,7 @@ jobs:
 
     steps:
       # 1. Checkout source code
-      - name: Checkout code
+      - name: Checkout source code
         uses: actions/checkout@v4
 
       # 2. Setup Java 21
@@ -41,7 +40,7 @@ jobs:
         working-directory: authentication-service
         run: mvn -B clean package -DskipTests
 
-      # 4. Verify JAR
+      # 4. Verify executable JAR
       - name: Verify executable JAR
         shell: bash
         run: |
@@ -64,12 +63,17 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
-      # 6. Login to Amazon ECR
+      # 6. Verify AWS identity
+      - name: Verify AWS Identity
+        run: |
+          aws sts get-caller-identity
+
+      # 7. Login to Amazon ECR
       - name: Login to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      # 7. Build and push Docker image
+      # 8. Build and push Docker image
       - name: Build and push Docker image
         id: build-image
         env:
@@ -87,7 +91,7 @@ jobs:
 
           echo "image_uri=$IMAGE_URI" >> "$GITHUB_OUTPUT"
 
-      # 8. Verify pushed image
+      # 9. Verify pushed ECR image
       - name: Verify ECR image
         run: |
           aws ecr describe-images \
@@ -95,7 +99,7 @@ jobs:
             --image-ids imageTag="${GITHUB_SHA}" \
             --region "$AWS_REGION"
 
-      # 9. Update Lambda code
+      # 10. Update Lambda function
       - name: Update Lambda function
         run: |
           aws lambda update-function-code \
@@ -103,16 +107,20 @@ jobs:
             --image-uri "${{ steps.build-image.outputs.image_uri }}" \
             --region "$AWS_REGION"
 
-      # 10. Wait for Lambda deployment
+      # 11. Wait for Lambda update
       - name: Wait for Lambda update
         run: |
           aws lambda wait function-updated \
             --function-name "$LAMBDA_FUNCTION_NAME" \
             --region "$AWS_REGION"
 
-      # 11. Verify deployment
+      # 12. Verify Lambda deployment
       - name: Verify Lambda deployment
         run: |
+          aws lambda get-function-configuration \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --region "$AWS_REGION"
+
           STATUS=$(aws lambda get-function-configuration \
             --function-name "$LAMBDA_FUNCTION_NAME" \
             --region "$AWS_REGION" \
@@ -124,50 +132,4 @@ jobs:
             exit 1
           fi
 
-          echo "Lambda deployment successful"
-
-      # 12. Publish Lambda version
-      - name: Publish Lambda version
-        id: publish-version
-        run: |
-          VERSION=$(aws lambda publish-version \
-            --function-name "$LAMBDA_FUNCTION_NAME" \
-            --region "$AWS_REGION" \
-            --query 'Version' \
-            --output text)
-
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Published version: $VERSION"
-
-      # 13. Create or update production alias
-      - name: Update production alias
-        env:
-          VERSION: ${{ steps.publish-version.outputs.version }}
-        run: |
-          if aws lambda get-alias \
-            --function-name "$LAMBDA_FUNCTION_NAME" \
-            --name "$LAMBDA_ALIAS" \
-            --region "$AWS_REGION" >/dev/null 2>&1; then
-
-            aws lambda update-alias \
-              --function-name "$LAMBDA_FUNCTION_NAME" \
-              --name "$LAMBDA_ALIAS" \
-              --function-version "$VERSION" \
-              --region "$AWS_REGION"
-          else
-            aws lambda create-alias \
-              --function-name "$LAMBDA_FUNCTION_NAME" \
-              --name "$LAMBDA_ALIAS" \
-              --function-version "$VERSION" \
-              --region "$AWS_REGION"
-          fi
-
-      # 14. Verify production alias
-      - name: Verify production alias
-        run: |
-          aws lambda get-alias \
-            --function-name "$LAMBDA_FUNCTION_NAME" \
-            --name "$LAMBDA_ALIAS" \
-            --region "$AWS_REGION"
-
-          echo "Authentication Service deployment completed successfully"
+          echo "Authentication Service deployment successful"
