@@ -1,5 +1,6 @@
 package com.dailynote.authentication.users.config;
 
+import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.JWKSource;
@@ -13,8 +14,6 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.security.KeyFactory;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
@@ -34,8 +33,8 @@ public class JwtConfig {
     @Bean
     public RSAKey rsaKey() throws Exception {
 
-        String privatePem = privateKey;
-        String publicPem = publicKey;
+        String privatePem = privateKey.replace("\\n", "\n");
+        String publicPem = publicKey.replace("\\n", "\n");
 
         String privateContent = privatePem
                 .replace("-----BEGIN PRIVATE KEY-----", "")
@@ -52,33 +51,35 @@ public class JwtConfig {
 
         KeyFactory keyFactory = KeyFactory.getInstance("RSA");
 
-        RSAPrivateKey privateKey =
+        RSAPrivateKey rsaPrivateKey =
                 (RSAPrivateKey) keyFactory.generatePrivate(
                         new PKCS8EncodedKeySpec(privateBytes));
 
-        RSAPublicKey publicKey =
+        RSAPublicKey rsaPublicKey =
                 (RSAPublicKey) keyFactory.generatePublic(
                         new X509EncodedKeySpec(publicBytes));
 
-        return new RSAKey.Builder(publicKey)
-                .privateKey(privateKey)
+        return new RSAKey.Builder(rsaPublicKey)
+                .privateKey(rsaPrivateKey)
                 .keyID("daily-note-rsa-1")
                 .build();
     }
 
     @Bean
     public JwtEncoder jwtEncoder(RSAKey rsaKey) {
+
         JWKSource<SecurityContext> jwkSource =
                 (selector, context) ->
                         selector.select(new JWKSet(rsaKey));
+
         return new NimbusJwtEncoder(jwkSource);
     }
 
     @Bean
-    public JwtDecoder jwtDecoder() throws Exception {
+    public JwtDecoder jwtDecoder(RSAKey rsaKey) throws JOSEException {
+
         return NimbusJwtDecoder
-                .withPublicKey(rsaKey()
-                        .toRSAPublicKey())
+                .withPublicKey(rsaKey.toRSAPublicKey())
                 .build();
     }
 }
