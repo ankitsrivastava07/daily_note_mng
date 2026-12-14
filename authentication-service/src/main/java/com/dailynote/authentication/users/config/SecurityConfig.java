@@ -1,4 +1,3 @@
-
 package com.dailynote.authentication.users.config;
 
 import org.springframework.context.annotation.Bean;
@@ -21,7 +20,7 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, CorsConfigurationSource corsConfigurationSource)
+    public SecurityFilterChain securityFilterChain(HttpSecurity http)
             throws Exception {
 
         http
