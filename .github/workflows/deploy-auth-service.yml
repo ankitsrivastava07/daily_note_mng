@@ -1,3 +1,4 @@
+
 name: Authentication Service - Build and Deploy
 
 on:
@@ -6,7 +7,7 @@ on:
       - main
     paths:
       - 'authentication-service/**'
-      - '.github/workflows/authentication-service-deploy.yml'
+      - '.github/workflows/deploy-auth-service.yml'
 
   workflow_dispatch:
 
@@ -26,7 +27,7 @@ jobs:
       - name: Checkout source code
         uses: actions/checkout@v4
 
-      # 2. Setup Java 21
+      # 2. Setup Java 21 with Maven cache
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
@@ -35,12 +36,33 @@ jobs:
           cache: maven
           cache-dependency-path: authentication-service/pom.xml
 
-      # 3. Build Spring Boot application
+      # 3. Resolve Maven dependencies with retry
+      - name: Resolve Maven Dependencies
+        working-directory: authentication-service
+        shell: bash
+        run: |
+          for attempt in 1 2 3 4; do
+            echo "Dependency resolution attempt: $attempt"
+
+            if mvn -B -ntp dependency:go-offline; then
+              echo "Maven dependencies resolved successfully"
+              break
+            fi
+
+            if [ "$attempt" -eq 4 ]; then
+              echo "Maven dependency resolution failed"
+              exit 1
+            fi
+
+            sleep $((attempt * 20))
+          done
+
+      # 4. Build application exactly once
       - name: Build Authentication Service
         working-directory: authentication-service
-        run: mvn -B clean package -DskipTests
+        run: mvn -B -ntp -o package -DskipTests
 
-      # 4. Verify executable JAR
+      # 5. Verify executable JAR
       - name: Verify executable JAR
         shell: bash
         run: |
@@ -55,7 +77,26 @@ jobs:
 
           ls -lh authentication-service/target/*.jar
 
-      # 5. Configure AWS credentials
+      # 6. Check AWS secrets availability
+      - name: Check AWS Secrets Availability
+        shell: bash
+        env:
+          AWS_KEY: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        run: |
+          if [ -z "$AWS_KEY" ]; then
+            echo "AWS_ACCESS_KEY_ID is missing"
+            exit 1
+          fi
+
+          if [ -z "$AWS_SECRET" ]; then
+            echo "AWS_SECRET_ACCESS_KEY is missing"
+            exit 1
+          fi
+
+          echo "Both AWS secrets are available"
+
+      # 7. Configure AWS credentials
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -63,17 +104,17 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ${{ env.AWS_REGION }}
 
-      # 6. Verify AWS identity
+      # 8. Verify AWS identity
       - name: Verify AWS Identity
         run: |
           aws sts get-caller-identity
 
-      # 7. Login to Amazon ECR
+      # 9. Login to Amazon ECR
       - name: Login to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      # 8. Build and push Docker image
+      # 10. Build and push Docker image
       - name: Build and push Docker image
         id: build-image
         env:
@@ -91,7 +132,7 @@ jobs:
 
           echo "image_uri=$IMAGE_URI" >> "$GITHUB_OUTPUT"
 
-      # 9. Verify pushed ECR image
+      # 11. Verify pushed ECR image
       - name: Verify ECR image
         run: |
           aws ecr describe-images \
@@ -99,7 +140,7 @@ jobs:
             --image-ids imageTag="${GITHUB_SHA}" \
             --region "$AWS_REGION"
 
-      # 10. Update Lambda function
+      # 12. Update Lambda function directly
       - name: Update Lambda function
         run: |
           aws lambda update-function-code \
@@ -107,14 +148,14 @@ jobs:
             --image-uri "${{ steps.build-image.outputs.image_uri }}" \
             --region "$AWS_REGION"
 
-      # 11. Wait for Lambda update
+      # 13. Wait for Lambda update
       - name: Wait for Lambda update
         run: |
           aws lambda wait function-updated \
             --function-name "$LAMBDA_FUNCTION_NAME" \
             --region "$AWS_REGION"
 
-      # 12. Verify Lambda deployment
+      # 14. Verify Lambda deployment
       - name: Verify Lambda deployment
         run: |
           aws lambda get-function-configuration \
