@@ -26,16 +26,16 @@ import java.util.Base64;
 public class JwtConfig {
 
     @Value("${JWT_PRIVATE_KEY}")
-    private String privateKeyPath;
+    private String privateKey;
 
-    @Value("${app.security.jwt.public-key}")
-    private String publicKeyPath;
+    @Value("${JWT_PUBLIC_KEY}")
+    private String publicKey;
 
     @Bean
     public RSAKey rsaKey() throws Exception {
 
-        String privatePem = Files.readString(Path.of(privateKeyPath));
-        String publicPem = Files.readString(Path.of(publicKeyPath));
+        String privatePem = privateKey;
+        String publicPem = publicKey;
 
         String privateContent = privatePem
                 .replace("-----BEGIN PRIVATE KEY-----", "")
