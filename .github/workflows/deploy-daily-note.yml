@@ -61,9 +61,11 @@ jobs:
       - name: Check Lambda architecture
         id: architecture
         run: |
+          set -euo pipefail
+
           ARCH=$(aws lambda get-function-configuration \
-            --function-name daily_note_app \
-            --region ap-south-1 \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --region "$AWS_REGION" \
             --query 'Architectures[0]' \
             --output text)
 
@@ -74,7 +76,7 @@ jobs:
           elif [ "$ARCH" = "arm64" ]; then
             echo "platform=linux/arm64" >> "$GITHUB_OUTPUT"
           else
-            echo "Unsupported Lambda architecture: $ARCH"
+            echo "Unsupported architecture: $ARCH"
             exit 1
           fi
 
@@ -93,53 +95,59 @@ jobs:
           IMAGE_TAG: ${{ github.sha }}
           PLATFORM: ${{ steps.architecture.outputs.platform }}
         run: |
+          set -euo pipefail
+
           docker buildx build \
             --platform "$PLATFORM" \
             --provenance=false \
             --sbom=false \
-            --output "type=image,name=$ECR_REGISTRY/dailynote:$IMAGE_TAG,push=true,oci-mediatypes=false,compression=gzip" \
+            --output "type=image,name=$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG,push=true,oci-mediatypes=false,compression=gzip" \
             -f daily_note/Dockerfile \
             daily_note
 
-      # 9. Verify ECR image manifest
-      - name: Verify ECR image manifest
+      # 9. Verify ECR image
+      - name: Verify ECR image
         env:
           ECR_REGISTRY: 446394402725.dkr.ecr.ap-south-1.amazonaws.com
           IMAGE_TAG: ${{ github.sha }}
         run: |
+          set -euo pipefail
+
           docker buildx imagetools inspect \
-            "$ECR_REGISTRY/dailynote:$IMAGE_TAG"
+            "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
 
           docker buildx imagetools inspect --raw \
-            "$ECR_REGISTRY/dailynote:$IMAGE_TAG"
+            "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG"
 
-     
-      # 10. Deploy new image to Lambda $LATEST
+      # 10. Deploy image to Lambda $LATEST
       - name: Deploy to AWS Lambda
         env:
           ECR_REGISTRY: 446394402725.dkr.ecr.ap-south-1.amazonaws.com
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          set -e
+          set -euo pipefail
 
           aws lambda update-function-code \
             --function-name "$LAMBDA_FUNCTION_NAME" \
             --image-uri "$ECR_REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG" \
             --region "$AWS_REGION"
 
-      # 11. Wait for Lambda deployment
+      # 11. Wait for deployment
       - name: Wait for Lambda deployment
         run: |
+          set -euo pipefail
+
           aws lambda wait function-updated-v2 \
             --function-name "$LAMBDA_FUNCTION_NAME" \
             --region "$AWS_REGION"
 
-      # 12. Verify deployed image
+      # 12. Verify deployed image digest
       - name: Verify deployed image
+        id: verify-image
         env:
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          set -e
+          set -euo pipefail
 
           EXPECTED_DIGEST=$(aws ecr describe-images \
             --repository-name "$ECR_REPOSITORY" \
@@ -161,11 +169,13 @@ jobs:
 
           test "$EXPECTED_URI" = "$DEPLOYED_URI"
 
-      # 13. Publish new Lambda version
+          echo "digest=$EXPECTED_DIGEST" >> "$GITHUB_OUTPUT"
+
+      # 13. Publish Lambda version
       - name: Publish Lambda version
         id: publish
         run: |
-          set -e
+          set -euo pipefail
 
           VERSION=$(aws lambda publish-version \
             --function-name "$LAMBDA_FUNCTION_NAME" \
@@ -182,7 +192,7 @@ jobs:
         env:
           NEW_VERSION: ${{ steps.publish.outputs.version }}
         run: |
-          set -e
+          set -euo pipefail
 
           aws lambda update-alias \
             --function-name "$LAMBDA_FUNCTION_NAME" \
@@ -190,12 +200,14 @@ jobs:
             --function-version "$NEW_VERSION" \
             --region "$AWS_REGION"
 
-          echo "Production alias updated to version $NEW_VERSION"
+          echo "Production alias updated to $NEW_VERSION"
 
       # 15. Verify production alias
       - name: Verify production alias
+        env:
+          NEW_VERSION: ${{ steps.publish.outputs.version }}
         run: |
-          set -e
+          set -euo pipefail
 
           PROD_VERSION=$(aws lambda get-alias \
             --function-name "$LAMBDA_FUNCTION_NAME" \
@@ -204,24 +216,90 @@ jobs:
             --query 'FunctionVersion' \
             --output text)
 
-          echo "Production version: $PROD_VERSION"
+          test "$PROD_VERSION" = "$NEW_VERSION"
 
-          test "$PROD_VERSION" = "${{ steps.publish.outputs.version }}"
+          ALIAS_IMAGE=$(aws lambda get-function \
+            --function-name "$LAMBDA_FUNCTION_NAME:prod" \
+            --region "$AWS_REGION" \
+            --query 'Code.ResolvedImageUri' \
+            --output text)
 
-          # 16. Delete ECR images not used by any Lambda version
+          EXPECTED_DIGEST="${{ steps.verify-image.outputs.digest }}"
+
+          EXPECTED_URI="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPOSITORY}@${EXPECTED_DIGEST}"
+
+          echo "Alias version: $PROD_VERSION"
+          echo "Alias image: $ALIAS_IMAGE"
+
+          test "$ALIAS_IMAGE" = "$EXPECTED_URI"
+
+          echo "Production deployment verified successfully."
+
+      # 16. Delete old Lambda versions not used by any alias
+      - name: Cleanup old Lambda versions
+        run: |
+          set -euo pipefail
+
+          echo "Checking versions referenced by Lambda aliases..."
+
+          ALIASES_JSON=$(aws lambda list-aliases \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --region "$AWS_REGION" \
+            --output json)
+
+          declare -A KEEP_VERSIONS
+
+          # Preserve primary and weighted versions of every alias
+          while IFS= read -r VERSION; do
+            [ -z "$VERSION" ] && continue
+            KEEP_VERSIONS["$VERSION"]=1
+            echo "KEEP alias version: $VERSION"
+          done < <(
+            echo "$ALIASES_JSON" | jq -r '
+              .Aliases[]
+              | .FunctionVersion,
+                ((.RoutingConfig.AdditionalVersionWeights // {}) | keys[])
+            '
+          )
+
+          # Preserve the newly deployed version
+          KEEP_VERSIONS["${{ steps.publish.outputs.version }}"]=1
+
+          VERSIONS=$(aws lambda list-versions-by-function \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --region "$AWS_REGION" \
+            --query 'Versions[?Version != `$LATEST`].Version' \
+            --output text)
+
+          for VERSION in $VERSIONS; do
+
+            if [[ -n "${KEEP_VERSIONS[$VERSION]+yes}" ]]; then
+              echo "KEEP Lambda version: $VERSION"
+            else
+              echo "DELETE old Lambda version: $VERSION"
+
+              aws lambda delete-function \
+                --function-name "$LAMBDA_FUNCTION_NAME" \
+                --qualifier "$VERSION" \
+                --region "$AWS_REGION"
+            fi
+
+          done
+
+          echo "Old Lambda version cleanup completed."
+
+      # 17. Cleanup ECR images not referenced by any Lambda function/version
       - name: Cleanup unused ECR images
         run: |
           set -euo pipefail
 
-          echo "Checking all Lambda versions for ECR image references..."
+          echo "Checking Lambda image references..."
 
-          # Get all Lambda functions and published versions
           FUNCTIONS_JSON=$(aws lambda list-functions \
             --function-version ALL \
             --region "$AWS_REGION" \
             --output json)
 
-          # Collect image digests currently referenced by Lambda
           declare -A IN_USE_DIGESTS
 
           while IFS= read -r FUNCTION_ARN; do
@@ -235,14 +313,16 @@ jobs:
               --region "$AWS_REGION" \
               --query 'Code.ResolvedImageUri' \
               --output text) || {
-                echo "ERROR: Could not inspect $FUNCTION_ARN. Aborting cleanup."
+                echo "ERROR: Unable to inspect $FUNCTION_ARN"
                 exit 1
               }
 
             if [[ "$IMAGE_URI" == "$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$ECR_REPOSITORY@"* ]]; then
+
               DIGEST="${IMAGE_URI##*@}"
               IN_USE_DIGESTS["$DIGEST"]=1
-              echo "Image in use: $DIGEST"
+
+              echo "KEEP image: $DIGEST"
             fi
 
           done < <(
@@ -250,9 +330,18 @@ jobs:
               .Functions[]
               | select(.PackageType == "Image")
               | .FunctionArn
-            ')
+            '
+          )
 
-          # List images in the target ECR repository
+          # Never delete the newly deployed image
+          NEW_DIGEST="${{ steps.verify-image.outputs.digest }}"
+
+          if [[ -z "${IN_USE_DIGESTS[$NEW_DIGEST]+yes}" ]]; then
+            echo "ERROR: New deployed image is not referenced by Lambda."
+            exit 1
+          fi
+
+          # List ECR image digests
           IMAGE_DIGESTS=$(aws ecr describe-images \
             --repository-name "$ECR_REPOSITORY" \
             --region "$AWS_REGION" \
@@ -262,9 +351,9 @@ jobs:
           for DIGEST in $IMAGE_DIGESTS; do
 
             if [[ -n "${IN_USE_DIGESTS[$DIGEST]+yes}" ]]; then
-              echo "KEEP: $DIGEST (used by Lambda)"
+              echo "KEEP: $DIGEST"
             else
-              echo "DELETE: $DIGEST (not referenced by scanned Lambda versions)"
+              echo "DELETE unused ECR image: $DIGEST"
 
               aws ecr batch-delete-image \
                 --repository-name "$ECR_REPOSITORY" \
@@ -274,4 +363,4 @@ jobs:
 
           done
 
-          echo "ECR cleanup completed."
+          echo "ECR cleanup completed successfully."

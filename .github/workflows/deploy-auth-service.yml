@@ -1,3 +1,4 @@
+
 name: Authentication Service - Build and Deploy
 
 on:
@@ -113,7 +114,7 @@ jobs:
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      # 10. Build and push Lambda-compatible Docker image
+      # 10. Build and push Docker image
       - name: Build and push Docker image
         id: build-image
         env:
@@ -160,11 +161,8 @@ jobs:
 
       # 14. Verify Lambda deployment
       - name: Verify Lambda deployment
+        shell: bash
         run: |
-          aws lambda get-function-configuration \
-            --function-name "$LAMBDA_FUNCTION_NAME" \
-            --region "$AWS_REGION"
-
           STATUS=$(aws lambda get-function-configuration \
             --function-name "$LAMBDA_FUNCTION_NAME" \
             --region "$AWS_REGION" \
@@ -176,4 +174,151 @@ jobs:
             exit 1
           fi
 
+          EXPECTED_DIGEST=$(aws ecr describe-images \
+            --repository-name "$ECR_REPOSITORY" \
+            --image-ids imageTag="${GITHUB_SHA}" \
+            --region "$AWS_REGION" \
+            --query 'imageDetails[0].imageDigest' \
+            --output text)
+
+          DEPLOYED_URI=$(aws lambda get-function \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --region "$AWS_REGION" \
+            --query 'Code.ResolvedImageUri' \
+            --output text)
+
+          DEPLOYED_DIGEST="${DEPLOYED_URI##*@}"
+
+          if [ "$EXPECTED_DIGEST" != "$DEPLOYED_DIGEST" ]; then
+            echo "Image digest mismatch"
+            exit 1
+          fi
+
           echo "Authentication Service deployment successful"
+          echo "Deployed digest: $DEPLOYED_DIGEST"
+
+      # 15. Publish Lambda version
+      - name: Publish Lambda version
+        id: publish-version
+        shell: bash
+        run: |
+          VERSION=$(aws lambda publish-version \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --region "$AWS_REGION" \
+            --query 'Version' \
+            --output text)
+
+          if [ -z "$VERSION" ] || [ "$VERSION" = "None" ]; then
+            echo "Lambda version publishing failed"
+            exit 1
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+          echo "Published Lambda version: $VERSION"
+
+      # 16. Verify published version
+      - name: Verify published Lambda version
+        shell: bash
+        run: |
+          VERSION="${{ steps.publish-version.outputs.version }}"
+
+          PUBLISHED_URI=$(aws lambda get-function \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --qualifier "$VERSION" \
+            --region "$AWS_REGION" \
+            --query 'Code.ResolvedImageUri' \
+            --output text)
+
+          LATEST_URI=$(aws lambda get-function \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --region "$AWS_REGION" \
+            --query 'Code.ResolvedImageUri' \
+            --output text)
+
+          if [ "$PUBLISHED_URI" != "$LATEST_URI" ]; then
+            echo "Published image verification failed"
+            exit 1
+          fi
+
+          echo "Published version verified: $VERSION"
+
+      # 17. Cleanup unused ECR images
+      - name: Cleanup unused ECR images
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          FUNCTION="$LAMBDA_FUNCTION_NAME"
+          REPOSITORY="$ECR_REPOSITORY"
+          REGION="$AWS_REGION"
+          REGISTRY="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+
+          echo "Starting Authentication Service ECR cleanup"
+
+          KEEP_DIGESTS=$(mktemp)
+          trap 'rm -f "$KEEP_DIGESTS"' EXIT
+
+          # Collect all published Lambda versions
+          VERSIONS=$(aws lambda list-versions-by-function \
+            --function-name "$FUNCTION" \
+            --region "$REGION" \
+            --query 'Versions[].Version' \
+            --output text)
+
+          # Always retain $LATEST image
+          for VERSION in '$LATEST' $VERSIONS; do
+            [ -z "$VERSION" ] && continue
+
+            IMAGE_URI=$(aws lambda get-function \
+              --function-name "$FUNCTION" \
+              --qualifier "$VERSION" \
+              --region "$REGION" \
+              --query 'Code.ResolvedImageUri' \
+              --output text)
+
+            if [[ "$IMAGE_URI" == "$REGISTRY/$REPOSITORY@"* ]]; then
+              DIGEST="${IMAGE_URI##*@}"
+
+              echo "$DIGEST" >> "$KEEP_DIGESTS"
+
+              echo "Keeping version $VERSION image: $DIGEST"
+            fi
+          done
+
+          sort -u "$KEEP_DIGESTS" -o "$KEEP_DIGESTS"
+
+          # Get all ECR images
+          IMAGE_DIGESTS=$(aws ecr describe-images \
+            --repository-name "$REPOSITORY" \
+            --region "$REGION" \
+            --output json |
+            jq -r '.imageDetails[].imageDigest')
+
+          # Delete only unreferenced images
+          while IFS= read -r DIGEST; do
+            [ -z "$DIGEST" ] && continue
+
+            if grep -qx "$DIGEST" "$KEEP_DIGESTS"; then
+              continue
+            fi
+
+            echo "Deleting unused ECR image: $DIGEST"
+
+            RESULT=$(aws ecr batch-delete-image \
+              --repository-name "$REPOSITORY" \
+              --region "$REGION" \
+              --image-ids "imageDigest=$DIGEST" \
+              --output json)
+
+            FAILURES=$(echo "$RESULT" | jq '.failures | length')
+
+            if [ "$FAILURES" -gt 0 ]; then
+              echo "ECR deletion failed: $DIGEST"
+              echo "$RESULT"
+              exit 1
+            fi
+
+          done <<< "$IMAGE_DIGESTS"
+
+          echo "Authentication Service ECR cleanup completed"
