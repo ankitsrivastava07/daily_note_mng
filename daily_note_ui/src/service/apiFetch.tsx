@@ -8,7 +8,15 @@ export async function apiFetch(
     try {
         const token = localStorage.getItem("accessToken");
 
-        const headers = new Headers(init.headers);
+        // Preserve headers from existing Request
+        const headers = new Headers(
+            input instanceof Request ? input.headers : undefined
+        );
+
+        // Merge headers provided in init
+        new Headers(init.headers).forEach((value, key) => {
+            headers.set(key, value);
+        });
 
         // Add authorization token if available
         if (token) {
@@ -21,16 +29,19 @@ export async function apiFetch(
             headers
         });
 
-        const requestUrl =
-            typeof input === "string"
-                ? input
-                : input instanceof Request
-                    ? input.url
-                    : input.toString();
+        // Resolve actual request URL
+        const requestUrl = input instanceof Request
+            ? input.url
+            : input.toString();
+
+        const pathname = new URL(
+            requestUrl,
+            window.location.origin
+        ).pathname;
 
         // Exclude login API
         const isLoginRequest =
-            requestUrl.includes("/api/auth/login");
+            pathname.endsWith("/api/auth/login");
 
         // Handle unauthorized response
         if (response.status === 401 && !isLoginRequest) {
