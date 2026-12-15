@@ -16,6 +16,7 @@ env:
   AWS_ACCOUNT_ID: '446394402725'
   ECR_REPOSITORY: authentication-service
   LAMBDA_FUNCTION_NAME: authentication_service
+  LAMBDA_ALIAS: prod
 
 jobs:
   build-and-deploy:
@@ -106,15 +107,35 @@ jobs:
 
       # 8. Verify AWS identity
       - name: Verify AWS Identity
-        run: |
-          aws sts get-caller-identity
+        run: aws sts get-caller-identity
 
-      # 9. Login to Amazon ECR
+      # 9. Capture current production version for rollback
+      - name: Capture previous production version
+        id: previous-prod
+        shell: bash
+        run: |
+          PREVIOUS_VERSION=$(aws lambda get-alias \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --name "$LAMBDA_ALIAS" \
+            --region "$AWS_REGION" \
+            --query 'FunctionVersion' \
+            --output text)
+
+          if [ -z "$PREVIOUS_VERSION" ] || [ "$PREVIOUS_VERSION" = "None" ]; then
+            echo "Could not determine current production version"
+            exit 1
+          fi
+
+          echo "version=$PREVIOUS_VERSION" >> "$GITHUB_OUTPUT"
+
+          echo "Previous production version: $PREVIOUS_VERSION"
+
+      # 10. Login to Amazon ECR
       - name: Login to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      # 10. Build and push Docker image
+      # 11. Build and push Docker image
       - name: Build and push Docker image
         id: build-image
         env:
@@ -134,9 +155,9 @@ jobs:
 
           echo "image_uri=$IMAGE_URI" >> "$GITHUB_OUTPUT"
 
-          echo "Docker image pushed successfully: $IMAGE_URI"
+          echo "Docker image pushed: $IMAGE_URI"
 
-      # 11. Verify ECR image
+      # 12. Verify ECR image
       - name: Verify ECR image
         run: |
           aws ecr describe-images \
@@ -144,7 +165,7 @@ jobs:
             --image-ids imageTag="${GITHUB_SHA}" \
             --region "$AWS_REGION"
 
-      # 12. Update Lambda function
+      # 13. Update Lambda function
       - name: Update Lambda function
         run: |
           aws lambda update-function-code \
@@ -152,14 +173,14 @@ jobs:
             --image-uri "${{ steps.build-image.outputs.image_uri }}" \
             --region "$AWS_REGION"
 
-      # 13. Wait for Lambda update
+      # 14. Wait for Lambda update
       - name: Wait for Lambda update
         run: |
           aws lambda wait function-updated \
             --function-name "$LAMBDA_FUNCTION_NAME" \
             --region "$AWS_REGION"
 
-      # 14. Verify Lambda deployment
+      # 15. Verify Lambda deployment
       - name: Verify Lambda deployment
         shell: bash
         run: |
@@ -190,14 +211,14 @@ jobs:
           DEPLOYED_DIGEST="${DEPLOYED_URI##*@}"
 
           if [ "$EXPECTED_DIGEST" != "$DEPLOYED_DIGEST" ]; then
-            echo "Image digest mismatch"
+            echo "Lambda image digest mismatch"
             exit 1
           fi
 
-          echo "Authentication Service deployment successful"
+          echo "Lambda deployment verified"
           echo "Deployed digest: $DEPLOYED_DIGEST"
 
-      # 15. Publish Lambda version
+      # 16. Publish new Lambda version
       - name: Publish Lambda version
         id: publish-version
         shell: bash
@@ -215,9 +236,9 @@ jobs:
 
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-          echo "Published Lambda version: $VERSION"
+          echo "Published version: $VERSION"
 
-      # 16. Verify published version
+      # 17. Verify published version
       - name: Verify published Lambda version
         shell: bash
         run: |
@@ -237,15 +258,44 @@ jobs:
             --output text)
 
           if [ "$PUBLISHED_URI" != "$LATEST_URI" ]; then
-            echo "Published image verification failed"
+            echo "Published version image verification failed"
             exit 1
           fi
 
           echo "Published version verified: $VERSION"
 
-      # 17. Cleanup unused ECR images
-      - name: Cleanup unused ECR images
+      # 18. Update production alias
+      - name: Update production alias
         shell: bash
+        run: |
+          VERSION="${{ steps.publish-version.outputs.version }}"
+
+          aws lambda update-alias \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --name "$LAMBDA_ALIAS" \
+            --function-version "$VERSION" \
+            --region "$AWS_REGION"
+
+          ALIAS_VERSION=$(aws lambda get-alias \
+            --function-name "$LAMBDA_FUNCTION_NAME" \
+            --name "$LAMBDA_ALIAS" \
+            --region "$AWS_REGION" \
+            --query 'FunctionVersion' \
+            --output text)
+
+          if [ "$ALIAS_VERSION" != "$VERSION" ]; then
+            echo "Production alias update verification failed"
+            exit 1
+          fi
+
+          echo "Production alias now points to version $VERSION"
+
+      # 19. Cleanup old Lambda versions and unused ECR images
+      - name: Cleanup old Lambda versions and ECR images
+        shell: bash
+        env:
+          CURRENT_VERSION: ${{ steps.publish-version.outputs.version }}
+          PREVIOUS_VERSION: ${{ steps.previous-prod.outputs.version }}
         run: |
           set -euo pipefail
 
@@ -254,21 +304,43 @@ jobs:
           REGION="$AWS_REGION"
           REGISTRY="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
 
-          echo "Starting Authentication Service ECR cleanup"
+          echo "Starting Authentication Service cleanup"
 
-          KEEP_DIGESTS=$(mktemp)
-          trap 'rm -f "$KEEP_DIGESTS"' EXIT
+          echo "Current production version: $CURRENT_VERSION"
+          echo "Previous production version: $PREVIOUS_VERSION"
 
-          # Collect all published Lambda versions
+          # Protect current and previous production versions
+          KEEP_VERSIONS=$(printf '%s\n%s\n' \
+            "$CURRENT_VERSION" "$PREVIOUS_VERSION")
+
+          # Delete other published versions
           VERSIONS=$(aws lambda list-versions-by-function \
             --function-name "$FUNCTION" \
             --region "$REGION" \
             --query 'Versions[].Version' \
             --output text)
 
-          # Always retain $LATEST image
-          for VERSION in '$LATEST' $VERSIONS; do
+          for VERSION in $VERSIONS; do
             [ -z "$VERSION" ] && continue
+
+            if printf '%s\n' "$KEEP_VERSIONS" | grep -qx "$VERSION"; then
+              echo "Keeping Lambda version: $VERSION"
+              continue
+            fi
+
+            echo "Deleting old Lambda version: $VERSION"
+
+            aws lambda delete-function \
+              --function-name "$FUNCTION" \
+              --qualifier "$VERSION" \
+              --region "$REGION"
+          done
+
+          # Collect images referenced by $LATEST and retained versions
+          KEEP_DIGESTS=$(mktemp)
+          trap 'rm -f "$KEEP_DIGESTS"' EXIT
+
+          for VERSION in '$LATEST' "$CURRENT_VERSION" "$PREVIOUS_VERSION"; do
 
             IMAGE_URI=$(aws lambda get-function \
               --function-name "$FUNCTION" \
@@ -282,7 +354,7 @@ jobs:
 
               echo "$DIGEST" >> "$KEEP_DIGESTS"
 
-              echo "Keeping version $VERSION image: $DIGEST"
+              echo "Keeping image for version $VERSION: $DIGEST"
             fi
           done
 
@@ -295,7 +367,7 @@ jobs:
             --output json |
             jq -r '.imageDetails[].imageDigest')
 
-          # Delete only unreferenced images
+          # Delete only images not referenced by retained Lambda versions
           while IFS= read -r DIGEST; do
             [ -z "$DIGEST" ] && continue
 
@@ -314,11 +386,11 @@ jobs:
             FAILURES=$(echo "$RESULT" | jq '.failures | length')
 
             if [ "$FAILURES" -gt 0 ]; then
-              echo "ECR deletion failed: $DIGEST"
+              echo "ECR deletion failed for $DIGEST"
               echo "$RESULT"
               exit 1
             fi
 
           done <<< "$IMAGE_DIGESTS"
 
-          echo "Authentication Service ECR cleanup completed"
+          echo "Authentication Service cleanup completed successfully"
