@@ -242,7 +242,8 @@ jobs:
 
           echo "Published version verified: $VERSION"
 
-      # 17. Cleanup old Lambda versions and ECR images
+      
+      # 17. Cleanup old Lambda versions and ECR images safely
       - name: Cleanup old Lambda versions and ECR images
         shell: bash
         env:
@@ -255,91 +256,106 @@ jobs:
           REGION="$AWS_REGION"
           REGISTRY="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
 
-          echo "Starting Authentication Service cleanup"
+          echo "Starting safe Authentication Service cleanup"
           echo "Current version: $CURRENT_VERSION"
 
-          # Fetch actual production alias version dynamically
-          PROD_VERSION=$(aws lambda get-alias \
+          if [[ ! "$CURRENT_VERSION" =~ ^[0-9]+$ ]]; then
+            echo "Invalid current version. Skipping cleanup."
+            exit 0
+          fi
+
+          # Read production alias. If access is denied, do not delete anything.
+          if ! PROD_VERSION=$(aws lambda get-alias \
             --function-name "$FUNCTION" \
             --name prod \
             --region "$REGION" \
             --query 'FunctionVersion' \
-            --output text)
+            --output text); then
+            echo "Cannot read production alias. Skipping all cleanup."
+            exit 0
+          fi
 
-          if [[ ! "$CURRENT_VERSION" =~ ^[0-9]+$ ]] ||
-             [[ ! "$PROD_VERSION" =~ ^[0-9]+$ ]]; then
-            echo "Invalid protected Lambda version"
-            exit 1
+          if [[ ! "$PROD_VERSION" =~ ^[0-9]+$ ]]; then
+            echo "Invalid production alias version. Skipping all cleanup."
+            exit 0
           fi
 
           echo "Production version: $PROD_VERSION"
 
-          # Protect current deployment and production version
-          KEEP_VERSIONS=$(printf '%s\n%s\n' \
-            "$CURRENT_VERSION" "$PROD_VERSION")
+          # Collect protected image digests BEFORE deleting anything.
+          KEEP_DIGESTS=$(mktemp)
+          trap 'rm -f "$KEEP_DIGESTS"' EXIT
 
-          # List published versions only; exclude $LATEST
-          VERSIONS=$(aws lambda list-versions-by-function \
+          for VERSION in '$LATEST' "$CURRENT_VERSION" "$PROD_VERSION"; do
+            if ! IMAGE_URI=$(aws lambda get-function \
+              --function-name "$FUNCTION" \
+              --qualifier "$VERSION" \
+              --region "$REGION" \
+              --query 'Code.ResolvedImageUri' \
+              --output text); then
+              echo "Unable to inspect version $VERSION. Skipping all cleanup."
+              exit 0
+            fi
+
+            if [[ "$IMAGE_URI" != "$REGISTRY/$REPOSITORY@"* ]]; then
+              echo "Unexpected image URI for version $VERSION."
+              echo "Skipping all cleanup to protect deployed images."
+              exit 0
+            fi
+
+            echo "${IMAGE_URI##*@}" >> "$KEEP_DIGESTS"
+          done
+
+          sort -u "$KEEP_DIGESTS" -o "$KEEP_DIGESTS"
+
+          echo "Protected image digests:"
+          cat "$KEEP_DIGESTS"
+
+          # List published Lambda versions.
+          if ! VERSIONS=$(aws lambda list-versions-by-function \
             --function-name "$FUNCTION" \
             --region "$REGION" \
             --query 'Versions[?Version != `$LATEST`].Version' \
-            --output text)
+            --output text); then
+            echo "Cannot list Lambda versions. Skipping all cleanup."
+            exit 0
+          fi
 
-          # Delete old published versions
+          # Delete old Lambda versions except current and production.
           for VERSION in $VERSIONS; do
-            [ -z "$VERSION" ] && continue
+            [[ -z "$VERSION" ]] && continue
 
-            if printf '%s\n' "$KEEP_VERSIONS" | grep -qx "$VERSION"; then
-              echo "Keeping Lambda version: $VERSION"
+            if [[ "$VERSION" == "$CURRENT_VERSION" || "$VERSION" == "$PROD_VERSION" ]]; then
+              echo "Keeping protected Lambda version: $VERSION"
               continue
             fi
 
             echo "Deleting old Lambda version: $VERSION"
 
-            aws lambda delete-function \
+            if ! aws lambda delete-function \
               --function-name "$FUNCTION" \
               --qualifier "$VERSION" \
-              --region "$REGION"
-          done
-
-          # Collect protected image digests
-          KEEP_DIGESTS=$(mktemp)
-          trap 'rm -f "$KEEP_DIGESTS"' EXIT
-
-          for VERSION in '$LATEST' "$CURRENT_VERSION" "$PROD_VERSION"; do
-            IMAGE_URI=$(aws lambda get-function \
-              --function-name "$FUNCTION" \
-              --qualifier "$VERSION" \
-              --region "$REGION" \
-              --query 'Code.ResolvedImageUri' \
-              --output text)
-
-            if [[ "$IMAGE_URI" != "$REGISTRY/$REPOSITORY@"* ]]; then
-              echo "Unexpected image URI for version $VERSION"
-              exit 1
+              --region "$REGION"; then
+              echo "Could not delete version $VERSION. Continuing."
             fi
-
-            DIGEST="${IMAGE_URI##*@}"
-            echo "$DIGEST" >> "$KEEP_DIGESTS"
-
-            echo "Keeping image for $VERSION: $DIGEST"
           done
 
-          sort -u "$KEEP_DIGESTS" -o "$KEEP_DIGESTS"
-
-          # Get all ECR image digests
-          IMAGE_DIGESTS=$(aws ecr describe-images \
+          # List ECR image digests.
+          if ! IMAGE_DIGESTS=$(aws ecr describe-images \
             --repository-name "$REPOSITORY" \
             --region "$REGION" \
-            --output json |
-            jq -r '.imageDetails[].imageDigest')
+            --query 'imageDetails[].imageDigest' \
+            --output text); then
+            echo "Cannot list ECR images. Skipping ECR cleanup."
+            exit 0
+          fi
 
-          # Delete only images not referenced by protected versions
-          while IFS= read -r DIGEST; do
-            [ -z "$DIGEST" ] && continue
+          # Delete only images not referenced by protected versions.
+          for DIGEST in $IMAGE_DIGESTS; do
+            [[ -z "$DIGEST" ]] && continue
 
             if grep -qx "$DIGEST" "$KEEP_DIGESTS"; then
-              echo "Retaining ECR image: $DIGEST"
+              echo "Retaining protected ECR image: $DIGEST"
               continue
             fi
 
@@ -353,11 +369,11 @@ jobs:
 
             FAILURES=$(echo "$RESULT" | jq '.failures | length')
 
-            if [ "$FAILURES" -gt 0 ]; then
+            if [[ "$FAILURES" -gt 0 ]]; then
               echo "ECR deletion failed for $DIGEST"
               echo "$RESULT"
               exit 1
             fi
-          done <<< "$IMAGE_DIGESTS"
+          done
 
-          echo "Authentication Service cleanup completed successfully"
+          echo "Safe cleanup completed."
