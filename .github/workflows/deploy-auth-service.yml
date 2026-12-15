@@ -15,7 +15,6 @@ env:
   AWS_ACCOUNT_ID: '446394402725'
   ECR_REPOSITORY: authentication-service
   LAMBDA_FUNCTION_NAME: authentication_service
-  PROD_VERSION: '9'
 
 jobs:
   build-and-deploy:
@@ -157,6 +156,8 @@ jobs:
       - name: Verify Lambda deployment
         shell: bash
         run: |
+          set -euo pipefail
+
           STATUS=$(aws lambda get-function-configuration \
             --function-name "$LAMBDA_FUNCTION_NAME" \
             --region "$AWS_REGION" \
@@ -185,6 +186,8 @@ jobs:
 
           if [ "$EXPECTED_DIGEST" != "$DEPLOYED_DIGEST" ]; then
             echo "Image digest verification failed"
+            echo "Expected: $EXPECTED_DIGEST"
+            echo "Deployed: $DEPLOYED_DIGEST"
             exit 1
           fi
 
@@ -215,6 +218,8 @@ jobs:
       - name: Verify published Lambda version
         shell: bash
         run: |
+          set -euo pipefail
+
           VERSION="${{ steps.publish-version.outputs.version }}"
 
           PUBLISHED_URI=$(aws lambda get-function \
@@ -251,29 +256,36 @@ jobs:
           REGISTRY="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
 
           echo "Starting Authentication Service cleanup"
-
           echo "Current version: $CURRENT_VERSION"
-          echo "Production version: $PROD_VERSION"
 
-          # Validate protected versions
+          # Fetch actual production alias version dynamically
+          PROD_VERSION=$(aws lambda get-alias \
+            --function-name "$FUNCTION" \
+            --name prod \
+            --region "$REGION" \
+            --query 'FunctionVersion' \
+            --output text)
+
           if [[ ! "$CURRENT_VERSION" =~ ^[0-9]+$ ]] ||
              [[ ! "$PROD_VERSION" =~ ^[0-9]+$ ]]; then
             echo "Invalid protected Lambda version"
             exit 1
           fi
 
+          echo "Production version: $PROD_VERSION"
+
           # Protect current deployment and production version
           KEEP_VERSIONS=$(printf '%s\n%s\n' \
             "$CURRENT_VERSION" "$PROD_VERSION")
 
-          # List published versions only. Exclude $LATEST.
+          # List published versions only; exclude $LATEST
           VERSIONS=$(aws lambda list-versions-by-function \
             --function-name "$FUNCTION" \
             --region "$REGION" \
             --query 'Versions[?Version != `$LATEST`].Version' \
             --output text)
 
-          # Delete older published versions
+          # Delete old published versions
           for VERSION in $VERSIONS; do
             [ -z "$VERSION" ] && continue
 
