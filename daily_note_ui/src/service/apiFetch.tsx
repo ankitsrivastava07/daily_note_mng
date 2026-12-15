@@ -5,33 +5,62 @@ export async function apiFetch(
     init: RequestInit = {}
 ): Promise<Response> {
 
-    const token = localStorage.getItem("accessToken");
+    try {
+        const token = localStorage.getItem("accessToken");
 
-    const headers = new Headers(init.headers);
+        const headers = new Headers(init.headers);
 
-    if (token) {
-        headers.set("Authorization", `Bearer ${token}`);
-    }
-
-    const response = await fetch(input, {
-        ...init,
-        headers
-    });
-
-    const requestUrl = input.toString();
-
-    // Invalid credentials during login should not trigger redirect.
-    const isLoginRequest = requestUrl.includes("/api/auth/login");
-
-    if (response.status === 401 && !isLoginRequest) {
-
-        localStorage.removeItem("accessToken");
-
-        if (!isRedirecting) {
-            isRedirecting = true;
-            window.location.replace("/login");
+        // Add authorization token if available
+        if (token) {
+            headers.set("Authorization", `Bearer ${token}`);
         }
-    }
 
-    return response;
+        // Execute API request
+        const response = await fetch(input, {
+            ...init,
+            headers
+        });
+
+        const requestUrl =
+            typeof input === "string"
+                ? input
+                : input instanceof Request
+                    ? input.url
+                    : input.toString();
+
+        // Exclude login API
+        const isLoginRequest =
+            requestUrl.includes("/api/auth/login");
+
+        // Handle unauthorized response
+        if (response.status === 401 && !isLoginRequest) {
+
+            console.info(
+                "401 Unauthorized detected. Invalidating user session."
+            );
+
+            if (!isRedirecting) {
+                isRedirecting = true;
+
+                // Clear browser authentication session
+                localStorage.clear();
+                sessionStorage.clear();
+
+                console.info(
+                    "User session cleared. Redirecting to login."
+                );
+
+                // Redirect to login page
+                if (window.location.pathname !== "/login") {
+                    window.location.replace("/login");
+                }
+            }
+        }
+
+        return response;
+
+    } catch (error) {
+        console.info("API request failed:", error);
+        throw error;
+    }
 }

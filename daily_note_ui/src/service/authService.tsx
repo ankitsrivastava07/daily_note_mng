@@ -1,13 +1,16 @@
-const AUTH_BASE_URL = import.meta.env.VITE_AUTH_SERVICE || "http://localhost:3000/api/auth";
+import { apiFetch } from "./apiFetch";
+
+const AUTH_BASE_URL =
+    import.meta.env.VITE_AUTH_SERVICE ||
+    "http://localhost:3000/api/auth";
 
 interface LoginRequest {
     email: string;
     password: string;
 }
 
-
 export async function login(credentials: LoginRequest) {
-    const response = await fetch(`${AUTH_BASE_URL}/api/auth/login`, {
+    const response = await fetch(`${AUTH_BASE_URL}/login`, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
@@ -51,6 +54,27 @@ export async function login(credentials: LoginRequest) {
     return result;
 }
 
+// LOGOUT
+export async function logout() {
+    try {
+        await apiFetch(`${AUTH_BASE_URL}/logout`, {
+            method: "POST",
+            headers: {
+                "Accept": "application/json"
+            }
+        });
+
+    } catch (error) {
+        console.info("Logout API failed:", error);
+
+    } finally {
+        localStorage.clear();
+        sessionStorage.clear();
+
+        window.location.replace("/login");
+    }
+}
+
 export async function verifyEmail(token: string) {
     const response = await fetch(`${AUTH_BASE_URL}/verify-email`, {
         method: "POST",
@@ -60,6 +84,7 @@ export async function verifyEmail(token: string) {
         },
         body: JSON.stringify({ token })
     });
+
     const result = await response.json();
 
     if (!response.ok || !result.success) {
@@ -78,7 +103,9 @@ export async function resendVerificationEmail(email: string) {
         },
         body: JSON.stringify({ email })
     });
+
     const result = await response.json();
+
     if (!response.ok || !result.success) {
         throw new Error(result.message || "Unable to resend verification email");
     }
