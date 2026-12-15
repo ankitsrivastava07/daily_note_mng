@@ -57,7 +57,7 @@ export async function login(credentials: LoginRequest) {
 // LOGOUT
 export async function logout() {
     try {
-        await apiFetch(`${AUTH_BASE_URL}/logout`, {
+        await apiFetch(`${AUTH_BASE_URL}/api/auth/logout`, {
             method: "POST",
             headers: {
                 "Accept": "application/json"
