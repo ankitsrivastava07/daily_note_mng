@@ -1,3 +1,4 @@
+
 name: Authentication Service - Build and Deploy
 
 on:
@@ -158,7 +159,7 @@ jobs:
             --function-name "$LAMBDA_FUNCTION_NAME" \
             --region "$AWS_REGION"
 
-      # 14. Verify Lambda deployment and image
+      # 14. Verify Lambda deployment
       - name: Verify Lambda deployment
         shell: bash
         run: |
@@ -189,14 +190,14 @@ jobs:
           DEPLOYED_DIGEST="${DEPLOYED_URI##*@}"
 
           if [ "$EXPECTED_DIGEST" != "$DEPLOYED_DIGEST" ]; then
-            echo "Deployed image digest does not match ECR image"
+            echo "Image digest mismatch"
             exit 1
           fi
 
-          echo "Authentication Service deployment verified"
+          echo "Authentication Service deployment successful"
           echo "Deployed digest: $DEPLOYED_DIGEST"
 
-      # 15. Publish new Lambda version
+      # 15. Publish Lambda version
       - name: Publish Lambda version
         id: publish-version
         shell: bash
@@ -216,7 +217,7 @@ jobs:
 
           echo "Published Lambda version: $VERSION"
 
-      # 16. Verify published Lambda version
+      # 16. Verify published version
       - name: Verify published Lambda version
         shell: bash
         run: |
@@ -236,14 +237,14 @@ jobs:
             --output text)
 
           if [ "$PUBLISHED_URI" != "$LATEST_URI" ]; then
-            echo "Published version image does not match LATEST"
+            echo "Published image verification failed"
             exit 1
           fi
 
           echo "Published version verified: $VERSION"
 
-      # 17. Cleanup old Lambda versions and unused ECR images
-      - name: Cleanup old Lambda versions and ECR images
+      # 17. Cleanup unused ECR images
+      - name: Cleanup unused ECR images
         shell: bash
         run: |
           set -euo pipefail
@@ -253,65 +254,20 @@ jobs:
           REGION="$AWS_REGION"
           REGISTRY="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
 
-          echo "Starting Authentication Service cleanup"
+          echo "Starting Authentication Service ECR cleanup"
 
-          # Get published versions, newest first
-          VERSIONS=$(aws lambda list-versions-by-function \
-            --function-name "$FUNCTION" \
-            --region "$REGION" \
-            --output json |
-            jq -r '.Versions[].Version | select(. != "$LATEST")' |
-            sort -nr)
-
-          # Keep latest two published versions
-          KEEP_VERSIONS=$(printf '%s\n' "$VERSIONS" | head -n 2)
-
-          echo "Versions retained:"
-          printf '%s\n' "$KEEP_VERSIONS"
-
-          # Get alias primary and weighted versions
-          ALIAS_VERSIONS=$(aws lambda list-aliases \
-            --function-name "$FUNCTION" \
-            --region "$REGION" \
-            --output json |
-            jq -r '.Aliases[]? |
-              .FunctionVersion,
-              ((.RoutingConfig.AdditionalVersionWeights // {}) | keys[])' |
-            sort -u)
-
-          # Delete old versions, preserving latest two and aliases
-          while IFS= read -r VERSION; do
-            [ -z "$VERSION" ] && continue
-
-            if printf '%s\n' "$KEEP_VERSIONS" | grep -qx "$VERSION"; then
-              continue
-            fi
-
-            if printf '%s\n' "$ALIAS_VERSIONS" | grep -qx "$VERSION"; then
-              echo "Keeping alias-referenced version: $VERSION"
-              continue
-            fi
-
-            echo "Deleting old Lambda version: $VERSION"
-
-            aws lambda delete-function \
-              --function-name "$FUNCTION" \
-              --qualifier "$VERSION" \
-              --region "$REGION"
-
-          done <<< "$VERSIONS"
-
-          # Collect all image digests still referenced by Lambda
           KEEP_DIGESTS=$(mktemp)
           trap 'rm -f "$KEEP_DIGESTS"' EXIT
 
-          REMAINING_VERSIONS=$(aws lambda list-versions-by-function \
+          # Collect all published Lambda versions
+          VERSIONS=$(aws lambda list-versions-by-function \
             --function-name "$FUNCTION" \
             --region "$REGION" \
-            --query 'Versions[?Version != `$LATEST`].Version' \
+            --query 'Versions[].Version' \
             --output text)
 
-          for VERSION in '$LATEST' $REMAINING_VERSIONS; do
+          # Always retain $LATEST image
+          for VERSION in '$LATEST' $VERSIONS; do
             [ -z "$VERSION" ] && continue
 
             IMAGE_URI=$(aws lambda get-function \
@@ -323,21 +279,23 @@ jobs:
 
             if [[ "$IMAGE_URI" == "$REGISTRY/$REPOSITORY@"* ]]; then
               DIGEST="${IMAGE_URI##*@}"
+
               echo "$DIGEST" >> "$KEEP_DIGESTS"
-              echo "Keeping image for version $VERSION: $DIGEST"
+
+              echo "Keeping version $VERSION image: $DIGEST"
             fi
           done
 
           sort -u "$KEEP_DIGESTS" -o "$KEEP_DIGESTS"
 
-          # Find all ECR images
+          # Get all ECR images
           IMAGE_DIGESTS=$(aws ecr describe-images \
             --repository-name "$REPOSITORY" \
             --region "$REGION" \
             --output json |
             jq -r '.imageDetails[].imageDigest')
 
-          # Delete only images not referenced by retained Lambda versions
+          # Delete only unreferenced images
           while IFS= read -r DIGEST; do
             [ -z "$DIGEST" ] && continue
 
@@ -356,11 +314,11 @@ jobs:
             FAILURES=$(echo "$RESULT" | jq '.failures | length')
 
             if [ "$FAILURES" -gt 0 ]; then
-              echo "ECR deletion failed for $DIGEST"
+              echo "ECR deletion failed: $DIGEST"
               echo "$RESULT"
               exit 1
             fi
 
           done <<< "$IMAGE_DIGESTS"
 
-          echo "Authentication Service cleanup completed successfully"
+          echo "Authentication Service ECR cleanup completed"
