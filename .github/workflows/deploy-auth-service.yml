@@ -1,295 +1,4 @@
 
-name: Authentication Service - Build and Deploy
-
-on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'authentication-service/**'
-      - '.github/workflows/deploy-auth-service.yml'
-
-  workflow_dispatch:
-
-env:
-  AWS_REGION: ap-south-1
-  AWS_ACCOUNT_ID: '446394402725'
-  ECR_REPOSITORY: authentication-service
-  LAMBDA_FUNCTION_NAME: authentication_service
-  LAMBDA_ALIAS: prod
-
-jobs:
-  build-and-deploy:
-    name: Build and Deploy Authentication Service
-    runs-on: ubuntu-latest
-
-    steps:
-      # 1. Checkout source code
-      - name: Checkout source code
-        uses: actions/checkout@v4
-
-      # 2. Setup Java 21
-      - name: Set up Java 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
-          cache-dependency-path: authentication-service/pom.xml
-
-      # 3. Resolve Maven dependencies
-      - name: Resolve Maven Dependencies
-        working-directory: authentication-service
-        shell: bash
-        run: |
-          for attempt in 1 2 3 4; do
-            echo "Dependency resolution attempt: $attempt"
-
-            if mvn -B -ntp dependency:go-offline; then
-              echo "Maven dependencies resolved successfully"
-              break
-            fi
-
-            if [ "$attempt" -eq 4 ]; then
-              echo "Maven dependency resolution failed"
-              exit 1
-            fi
-
-            sleep $((attempt * 20))
-          done
-
-      # 4. Build application
-      - name: Build Authentication Service
-        working-directory: authentication-service
-        run: mvn -B -ntp -o package -DskipTests
-
-      # 5. Verify executable JAR
-      - name: Verify executable JAR
-        shell: bash
-        run: |
-          JAR_COUNT=$(find authentication-service/target \
-            -maxdepth 1 -name '*.jar' \
-            ! -name '*.original' | wc -l)
-
-          if [ "$JAR_COUNT" -ne 1 ]; then
-            echo "Expected exactly one executable JAR, found $JAR_COUNT"
-            exit 1
-          fi
-
-          ls -lh authentication-service/target/*.jar
-
-      # 6. Check AWS secrets availability
-      - name: Check AWS Secrets Availability
-        shell: bash
-        env:
-          AWS_KEY: ${{ secrets.AWS_ECR_ACCESSKEY }}
-          AWS_SECRET: ${{ secrets.AWS_ECR_SECRET_KEY }}
-        run: |
-          if [ -z "$AWS_KEY" ]; then
-            echo "AWS access key is missing"
-            exit 1
-          fi
-
-          if [ -z "$AWS_SECRET" ]; then
-            echo "AWS secret key is missing"
-            exit 1
-          fi
-
-          echo "Both AWS secrets are available"
-
-      # 7. Configure AWS credentials
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ECR_ACCESSKEY }}
-          aws-secret-access-key: ${{ secrets.AWS_ECR_SECRET_KEY }}
-          aws-region: ${{ env.AWS_REGION }}
-
-      # 8. Verify AWS identity
-      - name: Verify AWS Identity
-        run: aws sts get-caller-identity
-
-      # 9. Capture current production version for rollback
-      - name: Capture previous production version
-        id: previous-prod
-        shell: bash
-        run: |
-          PREVIOUS_VERSION=$(aws lambda get-alias \
-            --function-name "$LAMBDA_FUNCTION_NAME" \
-            --name "$LAMBDA_ALIAS" \
-            --region "$AWS_REGION" \
-            --query 'FunctionVersion' \
-            --output text)
-
-          if [ -z "$PREVIOUS_VERSION" ] || [ "$PREVIOUS_VERSION" = "None" ]; then
-            echo "Could not determine current production version"
-            exit 1
-          fi
-
-          echo "version=$PREVIOUS_VERSION" >> "$GITHUB_OUTPUT"
-
-          echo "Previous production version: $PREVIOUS_VERSION"
-
-      # 10. Login to Amazon ECR
-      - name: Login to Amazon ECR
-        id: login-ecr
-        uses: aws-actions/amazon-ecr-login@v2
-
-      # 11. Build and push Docker image
-      - name: Build and push Docker image
-        id: build-image
-        env:
-          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          IMAGE_TAG: ${{ github.sha }}
-        run: |
-          IMAGE_URI=$REGISTRY/$ECR_REPOSITORY:$IMAGE_TAG
-
-          docker buildx build \
-            --platform linux/amd64 \
-            --provenance=false \
-            --sbom=false \
-            --push \
-            -t "$IMAGE_URI" \
-            -f authentication-service/Dockerfile \
-            authentication-service
-
-          echo "image_uri=$IMAGE_URI" >> "$GITHUB_OUTPUT"
-
-          echo "Docker image pushed: $IMAGE_URI"
-
-      # 12. Verify ECR image
-      - name: Verify ECR image
-        run: |
-          aws ecr describe-images \
-            --repository-name "$ECR_REPOSITORY" \
-            --image-ids imageTag="${GITHUB_SHA}" \
-            --region "$AWS_REGION"
-
-      # 13. Update Lambda function
-      - name: Update Lambda function
-        run: |
-          aws lambda update-function-code \
-            --function-name "$LAMBDA_FUNCTION_NAME" \
-            --image-uri "${{ steps.build-image.outputs.image_uri }}" \
-            --region "$AWS_REGION"
-
-      # 14. Wait for Lambda update
-      - name: Wait for Lambda update
-        run: |
-          aws lambda wait function-updated \
-            --function-name "$LAMBDA_FUNCTION_NAME" \
-            --region "$AWS_REGION"
-
-      # 15. Verify Lambda deployment
-      - name: Verify Lambda deployment
-        shell: bash
-        run: |
-          STATUS=$(aws lambda get-function-configuration \
-            --function-name "$LAMBDA_FUNCTION_NAME" \
-            --region "$AWS_REGION" \
-            --query 'LastUpdateStatus' \
-            --output text)
-
-          if [ "$STATUS" != "Successful" ]; then
-            echo "Lambda deployment failed: $STATUS"
-            exit 1
-          fi
-
-          EXPECTED_DIGEST=$(aws ecr describe-images \
-            --repository-name "$ECR_REPOSITORY" \
-            --image-ids imageTag="${GITHUB_SHA}" \
-            --region "$AWS_REGION" \
-            --query 'imageDetails[0].imageDigest' \
-            --output text)
-
-          DEPLOYED_URI=$(aws lambda get-function \
-            --function-name "$LAMBDA_FUNCTION_NAME" \
-            --region "$AWS_REGION" \
-            --query 'Code.ResolvedImageUri' \
-            --output text)
-
-          DEPLOYED_DIGEST="${DEPLOYED_URI##*@}"
-
-          if [ "$EXPECTED_DIGEST" != "$DEPLOYED_DIGEST" ]; then
-            echo "Lambda image digest mismatch"
-            exit 1
-          fi
-
-          echo "Lambda deployment verified"
-          echo "Deployed digest: $DEPLOYED_DIGEST"
-
-      # 16. Publish new Lambda version
-      - name: Publish Lambda version
-        id: publish-version
-        shell: bash
-        run: |
-          VERSION=$(aws lambda publish-version \
-            --function-name "$LAMBDA_FUNCTION_NAME" \
-            --region "$AWS_REGION" \
-            --query 'Version' \
-            --output text)
-
-          if [ -z "$VERSION" ] || [ "$VERSION" = "None" ]; then
-            echo "Lambda version publishing failed"
-            exit 1
-          fi
-
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
-          echo "Published version: $VERSION"
-
-      # 17. Verify published version
-      - name: Verify published Lambda version
-        shell: bash
-        run: |
-          VERSION="${{ steps.publish-version.outputs.version }}"
-
-          PUBLISHED_URI=$(aws lambda get-function \
-            --function-name "$LAMBDA_FUNCTION_NAME" \
-            --qualifier "$VERSION" \
-            --region "$AWS_REGION" \
-            --query 'Code.ResolvedImageUri' \
-            --output text)
-
-          LATEST_URI=$(aws lambda get-function \
-            --function-name "$LAMBDA_FUNCTION_NAME" \
-            --region "$AWS_REGION" \
-            --query 'Code.ResolvedImageUri' \
-            --output text)
-
-          if [ "$PUBLISHED_URI" != "$LATEST_URI" ]; then
-            echo "Published version image verification failed"
-            exit 1
-          fi
-
-          echo "Published version verified: $VERSION"
-
-      # 18. Update production alias
-      - name: Update production alias
-        shell: bash
-        run: |
-          VERSION="${{ steps.publish-version.outputs.version }}"
-
-          aws lambda update-alias \
-            --function-name "$LAMBDA_FUNCTION_NAME" \
-            --name "$LAMBDA_ALIAS" \
-            --function-version "$VERSION" \
-            --region "$AWS_REGION"
-
-          ALIAS_VERSION=$(aws lambda get-alias \
-            --function-name "$LAMBDA_FUNCTION_NAME" \
-            --name "$LAMBDA_ALIAS" \
-            --region "$AWS_REGION" \
-            --query 'FunctionVersion' \
-            --output text)
-
-          if [ "$ALIAS_VERSION" != "$VERSION" ]; then
-            echo "Production alias update verification failed"
-            exit 1
-          fi
-
-          echo "Production alias now points to version $VERSION"
-
       # 19. Cleanup old Lambda versions and unused ECR images
       - name: Cleanup old Lambda versions and ECR images
         shell: bash
@@ -309,18 +18,30 @@ jobs:
           echo "Current production version: $CURRENT_VERSION"
           echo "Previous production version: $PREVIOUS_VERSION"
 
+          # Validate protected versions
+          if [[ ! "$CURRENT_VERSION" =~ ^[0-9]+$ ]] ||
+             [[ ! "$PREVIOUS_VERSION" =~ ^[0-9]+$ ]]; then
+            echo "Invalid protected Lambda version"
+            exit 1
+          fi
+
           # Protect current and previous production versions
           KEEP_VERSIONS=$(printf '%s\n%s\n' \
             "$CURRENT_VERSION" "$PREVIOUS_VERSION")
 
-          # Delete other published versions
+          echo "Protected Lambda versions:"
+          printf '%s\n' "$KEEP_VERSIONS"
+
+          # Get published versions only. Never include $LATEST.
           VERSIONS=$(aws lambda list-versions-by-function \
             --function-name "$FUNCTION" \
             --region "$REGION" \
-            --query 'Versions[].Version' \
+            --query 'Versions[?Version != `$LATEST`].Version' \
             --output text)
 
+          # Delete old published versions
           for VERSION in $VERSIONS; do
+
             [ -z "$VERSION" ] && continue
 
             if printf '%s\n' "$KEEP_VERSIONS" | grep -qx "$VERSION"; then
@@ -334,9 +55,10 @@ jobs:
               --function-name "$FUNCTION" \
               --qualifier "$VERSION" \
               --region "$REGION"
+
           done
 
-          # Collect images referenced by $LATEST and retained versions
+          # Collect images referenced by protected versions
           KEEP_DIGESTS=$(mktemp)
           trap 'rm -f "$KEEP_DIGESTS"' EXIT
 
@@ -350,28 +72,36 @@ jobs:
               --output text)
 
             if [[ "$IMAGE_URI" == "$REGISTRY/$REPOSITORY@"* ]]; then
+
               DIGEST="${IMAGE_URI##*@}"
 
               echo "$DIGEST" >> "$KEEP_DIGESTS"
 
               echo "Keeping image for version $VERSION: $DIGEST"
+
+            else
+              echo "Unexpected image URI for version $VERSION"
+              exit 1
             fi
+
           done
 
           sort -u "$KEEP_DIGESTS" -o "$KEEP_DIGESTS"
 
-          # Get all ECR images
+          # Get all ECR image digests
           IMAGE_DIGESTS=$(aws ecr describe-images \
             --repository-name "$REPOSITORY" \
             --region "$REGION" \
             --output json |
             jq -r '.imageDetails[].imageDigest')
 
-          # Delete only images not referenced by retained Lambda versions
+          # Delete only unreferenced ECR images
           while IFS= read -r DIGEST; do
+
             [ -z "$DIGEST" ] && continue
 
             if grep -qx "$DIGEST" "$KEEP_DIGESTS"; then
+              echo "Retaining ECR image: $DIGEST"
               continue
             fi
 
