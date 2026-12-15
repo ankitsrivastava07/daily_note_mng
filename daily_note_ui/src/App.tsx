@@ -119,7 +119,7 @@ function AppLayout() {
 
         try {
             const AUTH_API_URL = import.meta.env.VITE_AUTH_SERVICE || "http://localhost:3000";
-            const response = await fetch(`${AUTH_API_URL}/api/auth/logout`, {
+            const response = await fetch(`${AUTH_API_URL}/logout`, {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${token}`,
