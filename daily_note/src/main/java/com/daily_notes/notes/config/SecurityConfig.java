@@ -33,41 +33,30 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(
-            HttpSecurity http,
-            CorsConfigurationSource corsConfigurationSource)
-            throws Exception {
-        http
-                .cors(cors ->
-                        cors.configurationSource(corsConfigurationSource)
-                )
+            HttpSecurity http) throws Exception {
 
+        http
+                // .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session ->
-                        session.sessionCreationPolicy(
-                                SessionCreationPolicy.STATELESS
-                        )
+                        session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 )
-
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/actuator/health").permitAll()
                         .anyRequest().authenticated()
                 )
-
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
-
-                .oauth2ResourceServer(oauth2 ->
-                        oauth2.jwt(jwt -> {
-                        })
-                );
+                .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> {
+                }));
 
         return http.build();
     }
 
     @Bean
-    public JwtDecoder jwtDecoder(JwtBlacklistValidator jwtBlacklistValidator) throws NoSuchAlgorithmException,
-            InvalidKeySpecException {
+    public JwtDecoder jwtDecoder(JwtBlacklistValidator jwtBlacklistValidator)
+            throws NoSuchAlgorithmException, InvalidKeySpecException {
 
         String cleanedPublicKey = publicKey
                 .replace("\\n", "\n")
@@ -76,13 +65,9 @@ public class SecurityConfig {
                 .replaceAll("\\s", "");
 
         byte[] keyBytes = Base64.getDecoder().decode(cleanedPublicKey);
-
         X509EncodedKeySpec keySpec = new X509EncodedKeySpec(keyBytes);
-
         KeyFactory keyFactory = KeyFactory.getInstance("RSA");
-
-        RSAPublicKey rsaPublicKey = (RSAPublicKey) keyFactory
-                .generatePublic(keySpec);
+        RSAPublicKey rsaPublicKey = (RSAPublicKey) keyFactory.generatePublic(keySpec);
 
         NimbusJwtDecoder decoder = NimbusJwtDecoder
                 .withPublicKey(rsaPublicKey)
