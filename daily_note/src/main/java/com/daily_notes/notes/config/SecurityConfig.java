@@ -1,7 +1,9 @@
 package com.daily_notes.notes.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -15,8 +17,19 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfigurationSource;
 
+import java.security.KeyFactory;
+import java.security.NoSuchAlgorithmException;
+import java.security.interfaces.RSAPublicKey;
+import java.security.spec.InvalidKeySpecException;
+import java.security.spec.X509EncodedKeySpec;
+import java.util.Base64;
+
+@Lazy(value = false)
 @Configuration
 public class SecurityConfig {
+
+    @Value("${JWT_PUBLIC_KEY}")
+    private String publicKey;
 
     @Bean
     public SecurityFilterChain securityFilterChain(
@@ -52,23 +65,27 @@ public class SecurityConfig {
         return http.build();
     }
 
-/*    @Bean
-    public JwtDecoder jwtDecoder() {
-        NimbusJwtDecoder decoder = NimbusJwtDecoder
-                .withJwkSetUri(
-                        "http://localhost:9098/.well-known/jwks.json"
-                )
-                .build();
-        decoder.setJwtValidator(
-                JwtValidators.createDefaultWithIssuer("daily-note-auth")
-        );
-        return decoder;
-    }*/
-
     @Bean
-    public JwtDecoder jwtDecoder(JwtBlacklistValidator jwtBlacklistValidator) {
+    public JwtDecoder jwtDecoder(JwtBlacklistValidator jwtBlacklistValidator) throws NoSuchAlgorithmException,
+            InvalidKeySpecException {
+
+        String cleanedPublicKey = publicKey
+                .replace("\\n", "\n")
+                .replace("-----BEGIN PUBLIC KEY-----", "")
+                .replace("-----END PUBLIC KEY-----", "")
+                .replaceAll("\\s", "");
+
+        byte[] keyBytes = Base64.getDecoder().decode(cleanedPublicKey);
+
+        X509EncodedKeySpec keySpec = new X509EncodedKeySpec(keyBytes);
+
+        KeyFactory keyFactory = KeyFactory.getInstance("RSA");
+
+        RSAPublicKey rsaPublicKey = (RSAPublicKey) keyFactory
+                .generatePublic(keySpec);
+
         NimbusJwtDecoder decoder = NimbusJwtDecoder
-                .withJwkSetUri("http://localhost:9098/.well-known/jwks.json")
+                .withPublicKey(rsaPublicKey)
                 .build();
 
         OAuth2TokenValidator<Jwt> issuerValidator =
