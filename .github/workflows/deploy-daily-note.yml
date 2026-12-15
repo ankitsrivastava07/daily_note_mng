@@ -236,67 +236,34 @@ jobs:
           echo "Production deployment verified successfully."
 
       
-      # 16. Delete old Lambda versions not used by production alias
-      - name: Cleanup old Lambda versions
-        env:
-          NEW_VERSION: ${{ steps.publish.outputs.version }}
+      
+      # 16. Skip Lambda version cleanup - IAM permission unavailable
+      - name: Skip old Lambda version cleanup
         run: |
           set -euo pipefail
 
           echo "Checking production alias..."
 
-          ALIAS_JSON=$(aws lambda get-alias \
+          PROD_VERSION=$(aws lambda get-alias \
             --function-name "$LAMBDA_FUNCTION_NAME" \
             --name prod \
             --region "$AWS_REGION" \
-            --output json)
-
-          declare -A KEEP_VERSIONS
-
-          PROD_VERSION=$(echo "$ALIAS_JSON" | jq -r '.FunctionVersion')
-
-          if [[ ! "$PROD_VERSION" =~ ^[0-9]+$ ]]; then
-            echo "Invalid production version. Skipping cleanup."
-            exit 0
-          fi
-
-          KEEP_VERSIONS["$PROD_VERSION"]=1
-          KEEP_VERSIONS["$NEW_VERSION"]=1
-
-          echo "Keeping production version: $PROD_VERSION"
-          echo "Keeping new deployment version: $NEW_VERSION"
-
-          while IFS= read -r VERSION; do
-            [[ -z "$VERSION" ]] && continue
-            KEEP_VERSIONS["$VERSION"]=1
-            echo "Keeping weighted alias version: $VERSION"
-          done < <(
-            echo "$ALIAS_JSON" | jq -r \
-              '.RoutingConfig.AdditionalVersionWeights // {} | keys[]'
-          )
-
-          VERSIONS=$(aws lambda list-versions-by-function \
-            --function-name "$LAMBDA_FUNCTION_NAME" \
-            --region "$AWS_REGION" \
-            --query 'Versions[?Version != `$LATEST`].Version' \
+            --query 'FunctionVersion' \
             --output text)
 
-          for VERSION in $VERSIONS; do
-            [[ -z "$VERSION" ]] && continue
+          NEW_VERSION="${{ steps.publish.outputs.version }}"
 
-            if [[ -n "${KEEP_VERSIONS[$VERSION]+yes}" ]]; then
-              echo "KEEP Lambda version: $VERSION"
-            else
-              echo "DELETE old Lambda version: $VERSION"
+          echo "Production version: $PROD_VERSION"
+          echo "New deployment version: $NEW_VERSION"
 
-              aws lambda delete-function \
-                --function-name "$LAMBDA_FUNCTION_NAME" \
-                --qualifier "$VERSION" \
-                --region "$AWS_REGION"
-            fi
-          done
+          if [[ "$PROD_VERSION" != "$NEW_VERSION" ]]; then
+            echo "Production alias does not match new deployment."
+            exit 1
+          fi
 
-          echo "Old Lambda version cleanup completed."
+          echo "Production deployment verified."
+          echo "Skipping old Lambda version deletion."
+          echo "No Lambda versions will be deleted."
 
       # 17. Cleanup ECR images not referenced by any Lambda function/version
       - name: Cleanup unused ECR images
