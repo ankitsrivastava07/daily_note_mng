@@ -9,6 +9,7 @@ import com.nimbusds.jose.proc.SecurityContext;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
@@ -21,6 +22,7 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 
+@Lazy(value = false)
 @Configuration
 public class JwtConfig {
 
@@ -32,6 +34,7 @@ public class JwtConfig {
 
     @Bean
     public RSAKey rsaKey() throws Exception {
+
 
         String privatePem = privateKey.replace("\\n", "\n");
         String publicPem = publicKey.replace("\\n", "\n");
@@ -58,6 +61,12 @@ public class JwtConfig {
         RSAPublicKey rsaPublicKey =
                 (RSAPublicKey) keyFactory.generatePublic(
                         new X509EncodedKeySpec(publicBytes));
+
+        if (!rsaPrivateKey.getModulus().equals(rsaPublicKey.getModulus())) {
+            throw new IllegalStateException(
+                    "JWT private and public keys do not belong to the same RSA key pair"
+            );
+        }
 
         return new RSAKey.Builder(rsaPublicKey)
                 .privateKey(rsaPrivateKey)
