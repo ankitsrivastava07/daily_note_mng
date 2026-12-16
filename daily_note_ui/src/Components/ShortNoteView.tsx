@@ -145,8 +145,9 @@ function ShortNoteView() {
             Number(shortNote?.numberOfAttachments || 0) > 0;
 
         try {
+            const noteId = id?.trim() || "";
             const res = await apiFetch(
-                `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(id?.trim() || "")}
+                `${API_BASE_URL}/api/v1/short-note/${noteId}
                 ?attachment=${hasAttachments}`,
                 {
                     method: "DELETE",
