@@ -147,7 +147,7 @@ function ShortNoteView() {
         try {
             const noteId = id?.trim() || "";
             const res = await apiFetch(
-                `${API_BASE_URL}/api/v1/short-note/${noteId}
+                `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(noteId)}
                 ?attachment=${hasAttachments}`,
                 {
                     method: "DELETE",
