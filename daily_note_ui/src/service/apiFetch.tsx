@@ -54,8 +54,8 @@ export async function apiFetch(
                 isRedirecting = true;
 
                 // Clear browser authentication session
-                localStorage.clear();
-                sessionStorage.clear();
+                //localStorage.clear();
+                //sessionStorage.clear();
 
                 console.info(
                     "User session cleared. Redirecting to login."
@@ -63,7 +63,7 @@ export async function apiFetch(
 
                 // Redirect to login page
                 if (window.location.pathname !== "/login") {
-                    window.location.replace("/login");
+                    //window.location.replace("/login");
                 }
             }
         }
