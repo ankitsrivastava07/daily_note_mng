@@ -1,4 +1,4 @@
-
+import { apiFetch } from "../../service/apiFetch";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
@@ -45,10 +45,12 @@ export function useNoteCollaboration(
 
     const loadMessages = async () => {
       try {
-        const response = await fetch(
+        const response = await apiFetch(
           `${API_BASE_URL}/api/v1/collaboration/ws/${encodeURIComponent(
             noteId
-          )}/messages`
+          )}/messages`,
+          {
+          }
         );
 
         if (!response.ok) {
@@ -205,7 +207,7 @@ export function useNoteCollaboration(
       throw new Error("DMS API URL is not configured.");
     }
 
-    const presignResponse = await fetch(
+    const presignResponse = await apiFetch(
       `${DMS_API_BASE_URL}/api/v1/files/presigned-upload`,
       {
         method: "POST",

@@ -1,3 +1,4 @@
+import { apiFetch } from "../service/apiFetch";
 import { useRef, useState, useEffect } from "react";
 import "./CSS/TaskComponent.css";
 
@@ -88,7 +89,7 @@ function TaskComponent() {
 
         for (const attachment of imagesToUpload) {
             // 1. Request presigned URL.
-            const presignedResponse = await fetch(
+            const presignedResponse = await apiFetch(
                 `${DMS_BASE_URL}/api/v1/${encodeURIComponent(
                     taskId
                 )}/dms/presigned?fileName=${encodeURIComponent(
@@ -337,7 +338,7 @@ function TaskComponent() {
             }
 
             // 1. Create the task.
-            const taskResponse = await fetch(
+            const taskResponse = await apiFetch(
                 `${API_BASE_URL}/api/v1/task`,
                 {
                     method: "POST",

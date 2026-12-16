@@ -2,14 +2,25 @@ import { apiFetch } from "./apiFetch";
 
 const AUTH_BASE_URL =
     import.meta.env.VITE_AUTH_SERVICE ||
-    "http://localhost:3000/api/auth";
+    "http://localhost:9098/api/auth";
 
 interface LoginRequest {
     email: string;
     password: string;
 }
 
+interface LoginResponseData {
+    accessToken: string;
+    refreshToken: string;
+    tokenType: string;
+    expiresIn: number;
+    userId?: string;
+    name?: string;
+    email?: string;
+}
+
 export async function login(credentials: LoginRequest) {
+
     const response = await fetch(`${AUTH_BASE_URL}/login`, {
         method: "POST",
         headers: {
@@ -33,8 +44,15 @@ export async function login(credentials: LoginRequest) {
 
     console.log("Login result:", response);
 
-    if (!response.ok || !result.success) {
+    const data: LoginResponseData = result.data || result;
+
+    if (
+        !response.ok ||
+        !data.accessToken ||
+        !data.refreshToken
+    ) {
         console.log("Login result:", result.message);
+
         throw new Error(
             result.message || (
                 response.status === 401
@@ -44,12 +62,21 @@ export async function login(credentials: LoginRequest) {
         );
     }
 
-    const data = result.data;
-
     localStorage.setItem("accessToken", data.accessToken);
-    localStorage.setItem("userId", data.userId);
-    localStorage.setItem("userName", data.name);
-    localStorage.setItem("userEmail", data.email);
+    localStorage.setItem("refreshToken", data.refreshToken);
+    localStorage.setItem("expiresIn", String(data.expiresIn));
+
+    if (data.userId) {
+        localStorage.setItem("userId", data.userId);
+    }
+
+    if (data.name) {
+        localStorage.setItem("userName", data.name);
+    }
+
+    localStorage.setItem("userEmail", data.email || credentials.email);
+
+    console.info("Login successful and tokens stored");
 
     return result;
 }

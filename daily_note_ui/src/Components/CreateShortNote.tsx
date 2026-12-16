@@ -1,3 +1,5 @@
+import { apiFetch } from "../service/apiFetch";
+
 
 import React, { useState, useRef, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -64,7 +66,8 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
   const apiBaseUrl =
     import.meta.env.VITE_API_BASE_URL || 'http://localhost:9091';
 
-  const userId = localStorage.getItem('userId') || 'ankit0397';
+  const userId = localStorage.getItem('userId') || 'unknown_user';
+  const accessToken = localStorage.getItem('accessToken') || '';
 
   const recorderReferenceId = useMemo(
     () => `${categoryType.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_ref_${Date.now()}`,
@@ -91,10 +94,11 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
       `?fileName=${encodeURIComponent(file.name)}` +
       `&contentType=${encodeURIComponent(contentType)}`;
 
-    const presignRes = await fetch(presignUrl, {
+    const presignRes = await apiFetch(presignUrl, {
       method: 'GET',
       headers: {
         userId,
+        Authorization: `Bearer ${accessToken}`,
       },
     });
 
@@ -323,12 +327,14 @@ export const CreateShortNote: React.FC<CreateShortNoteProps> = ({
     try {
       // 1. CREATE SHORT NOTE
 
-      const response = await fetch(
+      const response = await apiFetch(
         `${apiBaseUrl}/api/v1/short-note/create`,
         {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            "Authorization": `Bearer ${accessToken || ''}`,
+            "userId": userId,
           },
           body: JSON.stringify(payload),
         }

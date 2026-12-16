@@ -1,3 +1,4 @@
+import { apiFetch } from "../service/apiFetch";
 import React, { useState, useEffect } from 'react';
 
 interface VideoItem {
@@ -29,7 +30,7 @@ export const VideoListModal: React.FC<{ userId: string }> = ({ userId }) => {
         setLoading(true);
         const apiBaseUrl = import.meta.env.VITE_DMS_API_BASE_URL || 'http://localhost:9095';
         let refernceId = crypto.randomUUID()
-        const res = await fetch(`${apiBaseUrl}/api/v1/video/reference/${refernceId}/user/${userId}`);
+        const res = await apiFetch(`${apiBaseUrl}/api/v1/video/reference/${refernceId}/user/${userId}`);
         const data = await res.json();
         const fetchedList = Array.isArray(data) ? data : data.data || [];
 
@@ -52,7 +53,7 @@ export const VideoListModal: React.FC<{ userId: string }> = ({ userId }) => {
       setLoading(true);
       const currentUserId = localStorage.getItem("userId") || userId;
       const apiBaseUrl = import.meta.env.VITE_DMS_API_BASE_URL || 'http://localhost:9095';
-      const res = await fetch(`${apiBaseUrl}/api/v1/video/playback/${videoId}?userId=${currentUserId}`);
+      const res = await apiFetch(`${apiBaseUrl}/api/v1/video/playback/${videoId}?userId=${currentUserId}`);
       const url = await res.text();
       setSelectedVideoUrl(url);
     } catch (err) {
@@ -73,7 +74,7 @@ export const VideoListModal: React.FC<{ userId: string }> = ({ userId }) => {
       const currentUserId = localStorage.getItem("userId") || userId;
       const apiBaseUrl = import.meta.env.VITE_DMS_API_BASE_URL || 'http://localhost:9095';
 
-      const res = await fetch(`${apiBaseUrl}/api/v1/video/${videoId}?userId=${currentUserId}`, {
+      const res = await apiFetch(`${apiBaseUrl}/api/v1/video/${videoId}?userId=${currentUserId}`, {
         method: 'DELETE',
       });
 

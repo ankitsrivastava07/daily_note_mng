@@ -1,10 +1,11 @@
+import { apiFetch } from "../service/apiFetch";
 import React from 'react';
 import EnterpriseVideoRecorder from './components/EnterpriseVideoRecorder';
 
 function VideoPage() {
   // Backend API call jo S3 pre-signed URL generate karke degi
   const handleGeneratePresignedUrl = async (contentType) => {
-    const response = await fetch('/api/upload/presigned-url', {
+    const response = await apiFetch('/api/upload/presigned-url', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ contentType }),

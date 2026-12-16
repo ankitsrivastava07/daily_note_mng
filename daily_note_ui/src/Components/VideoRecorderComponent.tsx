@@ -1,3 +1,4 @@
+import { apiFetch } from "../service/apiFetch";
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import './CSS/VideoRecorderComponent.css';
 
@@ -265,7 +266,7 @@ export const VideoRecorderComponent: React.FC<VideoRecorderProps> = ({
           `&videoId=${encodeURIComponent(videoIdRef.current)}` +
           `&partNumber=${encodeURIComponent(String(task.partIndex))}`;
 
-        const signRes = await fetch(partUrl, { method: 'GET' });
+        const signRes = await apiFetch(partUrl, { method: 'GET' });
         if (!signRes.ok) {
           throw new Error(`Part URL request failed (${signRes.status})`);
         }
@@ -366,7 +367,7 @@ export const VideoRecorderComponent: React.FC<VideoRecorderProps> = ({
     const apiBaseUrl = getApiBaseUrl();
     const userId = localStorage.getItem('userId') || DEFAULT_USER_ID;
 
-    const res = await fetch(
+    const res = await apiFetch(
       `${apiBaseUrl}/api/v1/video/playback/${encodeURIComponent(videoIdRef.current)}` +
       `?userId=${encodeURIComponent(userId)}`
     );
@@ -421,7 +422,7 @@ export const VideoRecorderComponent: React.FC<VideoRecorderProps> = ({
       const apiBaseUrl = getApiBaseUrl();
       const userId = localStorage.getItem('userId') || DEFAULT_USER_ID;
 
-      const completeRes = await fetch(
+      const completeRes = await apiFetch(
         `${apiBaseUrl}/api/v1/video/multipart/complete` +
         `?userId=${encodeURIComponent(userId)}` +
         `&videoId=${encodeURIComponent(videoIdRef.current)}`,
@@ -512,7 +513,7 @@ export const VideoRecorderComponent: React.FC<VideoRecorderProps> = ({
         `&referenceId=${encodeURIComponent(referenceId)}` +
         `&mimeType=${encodeURIComponent(mimeType)}`;
 
-      const initiateRes = await fetch(initiateUrl, { method: 'POST' });
+      const initiateRes = await apiFetch(initiateUrl, { method: 'POST' });
       if (!initiateRes.ok) {
         throw new Error(`Multipart initiate failed (${initiateRes.status})`);
       }
