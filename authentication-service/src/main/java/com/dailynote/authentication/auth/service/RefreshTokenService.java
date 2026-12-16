@@ -55,6 +55,13 @@ public class RefreshTokenService {
                             new BadCredentialsException(
                                     "Refresh token not found"));
 
+            log.info(
+                    "Refresh token DB validation: userIdMatch={}, revoked={}, dbExpiry={}, currentTime={}",
+                    userId.equals(storedToken.getUserId()),
+                    storedToken.isRevoked(),
+                    storedToken.getExpiryDate(),
+                    Instant.now()
+            );
             if (storedToken.isRevoked()
                     || !storedToken.getExpiryDate().isAfter(Instant.now())
                     || !userId.equals(storedToken.getUserId())) {
