@@ -1,4 +1,6 @@
+import { apiFetch } from "../service/apiFetch";
+
 function GetAllWorkspace() {
    
-    fetch("http://localhost:9091/api/v1/work-space")
+    apiFetch("http://localhost:9091/api/v1/work-space")
 }

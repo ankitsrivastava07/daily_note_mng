@@ -1,3 +1,4 @@
+import { apiFetch } from "../service/apiFetch";
 import React, { useEffect, useState } from "react";
 import "./CSS/GetAllTask.css";
 
@@ -62,7 +63,7 @@ function GetAllTask() {
                 url += `&search=${encodeURIComponent(searchValue.trim())}`;
             }
 
-            const response = await fetch(url, {
+            const response = await apiFetch(url, {
                 method: "GET",
                 headers: {
                     "Content-Type": "application/json"

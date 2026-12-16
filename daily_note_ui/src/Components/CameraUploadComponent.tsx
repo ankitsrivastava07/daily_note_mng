@@ -1,3 +1,5 @@
+import { apiFetch } from "../service/apiFetch";
+
 
 import { useEffect, useRef, useState } from "react";
 
@@ -489,7 +491,7 @@ function CreateShortNote() {
 
     // API 1: Create Short Note
     const createShortNote = async (notePayload) => {
-        const response = await fetch(
+        const response = await apiFetch(
             `${API_BASE_URL}/api/v1/short-note`,
             {
                 method: "POST",
@@ -512,7 +514,7 @@ function CreateShortNote() {
             params.append("fileName", item.file.name);
         });
 
-        const response = await fetch(
+        const response = await apiFetch(
             `${DMS_API_BASE_URL}/api/v1/${encodeURIComponent(referenceId)}/dms/presigned?${params.toString()}`,
             {
                 method: "GET",
@@ -569,7 +571,7 @@ function CreateShortNote() {
             userId: USER_ID
         }));
 
-        const response = await fetch(
+        const response = await apiFetch(
             `${DMS_API_BASE_URL}/api/v1/${encodeURIComponent(referenceId)}/dms`,
             {
                 method: "POST",

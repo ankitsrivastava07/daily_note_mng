@@ -1,3 +1,4 @@
+import { apiFetch } from "../service/apiFetch";
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import './CSS/MountainVideoStudioUI.css';
 
@@ -240,7 +241,7 @@ export const MountainVideoStudioUI: React.FC<{ initialReferenceId?: string }> = 
                         `&fileName=${encodeURIComponent(partFileName)}` +
                         `&contentType=${encodeURIComponent(contentType)}`;
 
-                    const signRes = await fetch(signUrl);
+                    const signRes = await apiFetch(signUrl);
                     if (!signRes.ok) throw new Error(`Presign HTTP ${signRes.status}`);
 
                     const signData = await signRes.json();
@@ -300,7 +301,7 @@ export const MountainVideoStudioUI: React.FC<{ initialReferenceId?: string }> = 
         setStreamState('MERGING');
         setErrorMsg(null);
         try {
-            const res = await fetch(
+            const res = await apiFetch(
                 `${apiBaseUrl}/api/v1/video/merge-chunks?baseFileName=${encodeURIComponent(baseFileNameRef.current)}&referenceId=${encodeURIComponent(activeRefId)}&userId=${encodeURIComponent(userId)}`,
                 { method: 'POST', headers: { 'Content-Type': 'application/json' } }
             );

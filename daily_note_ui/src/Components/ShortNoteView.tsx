@@ -1,6 +1,6 @@
+import { apiFetch } from "../service/apiFetch";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
-import { useNoteCollaboration } from "./hooks/useNoteCollaboration";
 
 import "./CSS/ShortNoteComponent.css";
 import "./CSS/ShortNoteViewCss.css";
@@ -145,13 +145,15 @@ function ShortNoteView() {
             Number(shortNote?.numberOfAttachments || 0) > 0;
 
         try {
-            const res = await fetch(
-                `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(id || "")}?attachment=${hasAttachments}`,
+            const res = await apiFetch(
+                `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(id || "")}
+                ?attachment=${hasAttachments}`,
                 {
                     method: "DELETE",
                     headers: {
                         "Content-Type": "application/json",
-                        userId: localStorage.getItem("userId") || DEFAULT_USER_ID
+                        userId: localStorage.getItem("userId") || DEFAULT_USER_ID,
+                        Authorization: `Bearer ${localStorage.getItem("accessToken") || ""}`
                     }
                 }
             );
@@ -177,7 +179,7 @@ function ShortNoteView() {
 
         const patchUrl = `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(noteId)}?attachment=${encodeURIComponent(String(attachmentCount))}`;
 
-        const patchResponse = await fetch(patchUrl, {
+        const patchResponse = await apiFetch(patchUrl, {
             method: "PATCH",
             headers: {
                 userId,
@@ -213,7 +215,7 @@ function ShortNoteView() {
             const userId = localStorage.getItem("userId") || DEFAULT_USER_ID;
 
             // 1. Delete actual S3 object through backend
-            const res = await fetch(
+            const res = await apiFetch(
                 `${DMS_API_BASE_URL}/api/v1/${encodeURIComponent(refId)}/file/dms`,
                 {
                     method: "DELETE",
@@ -290,13 +292,14 @@ function ShortNoteView() {
                 }
 
                 const userId = localStorage.getItem("userId") || DEFAULT_USER_ID;
-                const noteResponse = await fetch(
+                const noteResponse = await apiFetch(
                     `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(id)}`,
                     {
                         method: "GET",
                         headers: {
                             userid: userId,
-                            Accept: "application/json"
+                            Accept: "application/json",
+                            Authorization: `Bearer ${localStorage.getItem("accessToken") || ""}`
                         },
                         signal: controller.signal
                     }
@@ -384,7 +387,7 @@ function ShortNoteView() {
 
                 const minTimerPromise = new Promise((resolve) => setTimeout(resolve, 1000));
 
-                const dmsPromise = fetch(dmsUrl, {
+                const dmsPromise = apiFetch(dmsUrl, {
                     method: "GET",
                     headers: {
                         userid: userId,
@@ -569,7 +572,7 @@ function ShortNoteView() {
 
         const presignUrl = `${DMS_API_BASE_URL}/api/v1/${encodeURIComponent(referenceId)}/file/dms/presigned?${params.toString()}`;
 
-        const presignResponse = await fetch(presignUrl, {
+        const presignResponse = await apiFetch(presignUrl, {
             method: "GET",
             headers: {
                 userId,

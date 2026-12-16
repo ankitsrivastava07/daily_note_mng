@@ -5,13 +5,24 @@ import { apiFetch } from "../service/apiFetch";
 import "./CSS/GetAllShortNotes.css";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
+const DMS_API_BASE_URL = import.meta.env.VITE_DMS_API_BASE_URL;
 const PAGE_SIZE = 10;
+
+type Attachment = {
+    id?: string | number;
+    fileName: string;
+    downloadUrl: string;
+    key?: string;
+    contentType?: string;
+};
 
 type ShortNote = {
     id: string;
     title?: string;
     category?: string;
     createdAt?: string;
+    numberOfAttachments?: number;
+    attachments?: Attachment[];
 };
 
 type ListResponse = {
@@ -117,8 +128,86 @@ function GetAllShortNotes() {
                 const items = result.items || [];
                 const nextKey = result.lastEvaluatedKey || null;
 
+                // Fetch DMS attachments for each note and include them in the note data.
+                const notesWithAttachments = await Promise.all(
+                    items.map(async (note) => {
+                        if (!DMS_API_BASE_URL) {
+                            return { ...note, attachments: [] };
+                        }
+
+                        try {
+                            const dmsUrl = `${DMS_API_BASE_URL}/api/v1/${encodeURIComponent(note.id)}/file/dms`;
+                            const dmsResponse = await apiFetch(dmsUrl, {
+                                method: "GET",
+                                headers: {
+                                    userid: userId,
+                                    Accept: "application/json"
+                                }
+                            });
+
+                            if (!dmsResponse.ok) {
+                                throw new Error(`DMS API failed: ${dmsResponse.status}`);
+                            }
+
+                            const dmsResult = await dmsResponse.json();
+                            if (dmsResult.success === false) {
+                                throw new Error(dmsResult.message || "DMS retrieval failed.");
+                            }
+
+                            const files = Array.isArray(dmsResult.data)
+                                ? dmsResult.data
+                                : Array.isArray(dmsResult.data?.files)
+                                    ? dmsResult.data.files
+                                    : [];
+
+                            const attachments: Attachment[] = files
+                                .map((file: any, index: number) => {
+                                    const downloadUrl =
+                                        typeof file === "string"
+                                            ? file
+                                            : file?.downloadUrl || file?.presignedUrl || file?.url;
+
+                                    if (typeof downloadUrl !== "string" || !downloadUrl.startsWith("https://")) {
+                                        return null;
+                                    }
+
+                                    const pathname = new URL(downloadUrl).pathname;
+                                    const encodedName = pathname.split("/").pop() || `Attachment ${index + 1}`;
+                                    const fileName =
+                                        typeof file === "object" && file !== null
+                                            ? file.fileName || file.originalFileName || file.name || decodeURIComponent(encodedName)
+                                            : decodeURIComponent(encodedName);
+
+                                    return {
+                                        id: typeof file === "object" && file !== null
+                                            ? file.id ?? file.documentId ?? file.fileId
+                                            : undefined,
+                                        fileName,
+                                        downloadUrl,
+                                        key: typeof file === "object" && file !== null
+                                            ? file.key || file.objectKey
+                                            : undefined,
+                                        contentType: typeof file === "object" && file !== null
+                                            ? file.contentType || file.mimeType || ""
+                                            : ""
+                                    } as Attachment;
+                                })
+                                .filter((attachment: Attachment | null): attachment is Attachment => attachment !== null);
+
+                            return {
+                                ...note,
+                                attachments,
+                                numberOfAttachments: attachments.length
+                            };
+                        } catch (dmsError) {
+                            console.error(`Fetch attachments failed for note ${note.id}:`, dmsError);
+                            return { ...note, attachments: [] };
+                        }
+                    })
+                );
+
                 setShortNotes(previous =>
-                    cursor ? [...previous, ...items] : items
+                    cursor ? [...previous, ...notesWithAttachments] : notesWithAttachments
                 );
 
                 setLastEvaluatedKey(nextKey);
@@ -230,8 +319,9 @@ function GetAllShortNotes() {
         setDeleteError("");
 
         try {
+            const hasAttachments = Number(selectedNote.numberOfAttachments || 0) > 0;
             const response = await apiFetch(
-                `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(noteId)}`,
+                `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(noteId)}?attachment=${hasAttachments}`,
                 {
                     method: "DELETE",
                     headers: {

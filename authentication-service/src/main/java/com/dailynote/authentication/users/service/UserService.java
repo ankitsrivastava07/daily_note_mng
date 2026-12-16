@@ -1,8 +1,6 @@
 package com.dailynote.authentication.users.service;
 
 import com.dailynote.authentication.users.dto.ApiResponse;
-import com.dailynote.authentication.users.dto.LoginRequest;
-import com.dailynote.authentication.users.dto.LoginResponse;
 import com.dailynote.authentication.users.dto.RegisterResponse;
 import com.dailynote.authentication.users.entity.RegisterRequest;
 import com.dailynote.authentication.users.entity.Users;
@@ -10,11 +8,9 @@ import com.dailynote.authentication.users.repo.UserRepository;
 import com.dailynote.authentication.users.util.SecurityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -23,7 +19,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -31,9 +26,6 @@ import java.util.HexFormat;
 
 @Service
 public class UserService {
-
-    @Value("${TOKEN_EXPIRARY_TIME}")
-    private byte TOKEN_EXPIRY_TIME;
 
     private static final Logger log =
             LoggerFactory.getLogger(UserService.class);
@@ -88,7 +80,7 @@ public class UserService {
         );
     }
 
-    public ApiResponse loginUser(LoginRequest request) {
+    /*public ApiResponse loginUser(LoginRequest request) {
         log.info("User login request received");
         String email = request.getEmail().trim().toLowerCase();
         Users user = userRepository.findByEmail(email)
@@ -146,7 +138,7 @@ public class UserService {
         response.setSuccess(true);
         response.setMessage("Login completed successfully");
         return response;
-    }
+    }*/
 
     public ApiResponse verifyEmail(String token) {
         log.info("Email verification request received");

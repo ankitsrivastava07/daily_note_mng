@@ -1,7 +1,6 @@
 package com.dailynote.authentication.users.controller;
 
 import com.dailynote.authentication.users.dto.ApiResponse;
-import com.dailynote.authentication.users.dto.LoginRequest;
 import com.dailynote.authentication.users.dto.RegisterResponse;
 import com.dailynote.authentication.users.entity.RegisterRequest;
 import com.dailynote.authentication.users.service.UserService;
@@ -10,7 +9,6 @@ import jakarta.validation.Valid;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -34,13 +32,6 @@ public class UserController {
         log.debug("REST request to save Register : {}", request);
         RegisterResponse response = userService.registerUser(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
-    }
-
-    @PostMapping("/login")
-    public ResponseEntity<ApiResponse> login(@RequestBody @Valid LoginRequest request) {
-        log.debug("REST request to save Login : {}", request);
-        ApiResponse apiResponse = userService.loginUser(request);
-        return new ResponseEntity<>(apiResponse, HttpStatus.OK);
     }
 
     @GetMapping("/verify-email")

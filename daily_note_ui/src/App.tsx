@@ -1,3 +1,4 @@
+import { apiFetch } from "./service/apiFetch";
 
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -119,7 +120,7 @@ function AppLayout() {
 
         try {
             const AUTH_API_URL = import.meta.env.VITE_AUTH_SERVICE || "http://localhost:3000";
-            const response = await fetch(`${AUTH_API_URL}/logout`, {
+            const response = await apiFetch(`${AUTH_API_URL}/logout`, {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${token}`,

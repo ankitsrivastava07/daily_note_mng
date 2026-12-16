@@ -1,3 +1,4 @@
+import { apiFetch } from "../service/apiFetch";
 import { useState } from 'react';
 
 function DailyNoteForm() {
@@ -317,7 +318,7 @@ function DailyNoteForm() {
     const uploadFileToS3 = async (file, noteId, userId) => {
 
         // 1. Ask backend for presigned URL
-        const presignedResponse = await fetch(
+        const presignedResponse = await apiFetch(
             `${import.meta.env.VITE_API_BASE_URL}/api/v1/note/${noteId}/document`,
             {
                 method: 'POST',
@@ -457,7 +458,7 @@ function DailyNoteForm() {
             // ------------------------------------------------
 
             const response =
-                await fetch(
+                await apiFetch(
                     'http://localhost:9091/api/v1/daily-note',
                     {
                         method: 'POST',

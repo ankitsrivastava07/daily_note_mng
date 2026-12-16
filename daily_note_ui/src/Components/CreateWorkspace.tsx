@@ -1,3 +1,4 @@
+import { apiFetch } from "../service/apiFetch";
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -40,7 +41,7 @@ function CreateWorkspace({ onWorkspaceCreated }) {
         try {
             setLoading(true);
 
-            const response = await fetch(
+            const response = await apiFetch(
                 `${API_BASE_URL}/api/v1/work-space`,
                 {
                     method: 'POST',
@@ -197,7 +198,7 @@ function WorkspaceList({ refreshTrigger, onSelectWorkspace }) {
                 setLoading(true);
                 setError('');
 
-                const response = await fetch(
+                const response = await apiFetch(
                     `${API_BASE_URL}/api/v1/work-space`,
                     {
                         method: 'GET',

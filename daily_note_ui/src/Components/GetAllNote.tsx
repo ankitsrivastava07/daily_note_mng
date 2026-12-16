@@ -1,3 +1,4 @@
+import { apiFetch } from "../service/apiFetch";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import "./GetAllNote.css";
@@ -34,7 +35,7 @@ function GetAllNote() {
 
         try {
 
-            const response = await fetch(
+            const response = await apiFetch(
                 `${import.meta.env.VITE_API_BASE_URL}/api/v1/daily-note`,
                 {
                     method: "GET",
