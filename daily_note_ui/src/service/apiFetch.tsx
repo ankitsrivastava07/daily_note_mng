@@ -101,21 +101,6 @@ async function refreshAccessToken(): Promise<string | null> {
     }
 }
 
-function clearSessionAndRedirect(): void {
-   // localStorage.removeItem("accessToken");
-   // localStorage.removeItem("refreshToken");
-   // localStorage.removeItem("tokenType");
-   // localStorage.removeItem("userId");
-   // localStorage.removeItem("userName");
-   // localStorage.removeItem("userEmail");
-
-    if (
-        window.location.pathname !== "/login" &&
-        window.location.pathname !== "/register"
-    ) {
-       // window.location.href = "/login";
-    }
-}
 
 export async function apiFetch(
     input: RequestInfo | URL,
@@ -188,7 +173,7 @@ export async function apiFetch(
         const newAccessToken = await refreshAccessToken();
 
         if (!newAccessToken) {
-            clearSessionAndRedirect();
+            console.info("[apiFetch] Refresh unavailable; keeping current page and session state");
             return response;
         }
 
@@ -202,8 +187,7 @@ export async function apiFetch(
         response = await executeRequest();
 
         if (response.status === 401) {
-            console.info("[apiFetch] Request unauthorized after refresh");
-            clearSessionAndRedirect();
+            console.info("[apiFetch] Request unauthorized after refresh; no automatic redirect");
         }
     }
 
