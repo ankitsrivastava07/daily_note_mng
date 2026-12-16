@@ -6,6 +6,8 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,8 +23,8 @@ import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
+import java.util.HexFormat;
 
-@Lazy(value = false)
 @Configuration
 public class JwtConfig {
 
@@ -32,9 +34,10 @@ public class JwtConfig {
     @Value("${JWT_PUBLIC_KEY}")
     private String publicKey;
 
+    private final Logger log = LoggerFactory.getLogger(this.getClass());
+
     @Bean
     public RSAKey rsaKey() throws Exception {
-
 
         String privatePem = privateKey.replace("\\n", "\n");
         String publicPem = publicKey.replace("\\n", "\n");
@@ -62,11 +65,24 @@ public class JwtConfig {
                 (RSAPublicKey) keyFactory.generatePublic(
                         new X509EncodedKeySpec(publicBytes));
 
+        log.info("Local JWT private/public key pair match: {}",
+                rsaPrivateKey.getModulus().equals(rsaPublicKey.getModulus()));
+
+        log.info("JWT private/public key pair match: {}",
+                rsaPrivateKey.getModulus().equals(rsaPublicKey.getModulus()));
+
         if (!rsaPrivateKey.getModulus().equals(rsaPublicKey.getModulus())) {
             throw new IllegalStateException(
                     "JWT private and public keys do not belong to the same RSA key pair"
             );
         }
+
+        byte[] fingerprint = java.security.MessageDigest
+                .getInstance("SHA-256")
+                .digest(rsaPublicKey.getEncoded());
+
+        log.info("Auth JWT public key fingerprint: {}",
+                java.util.HexFormat.of().formatHex(fingerprint));
 
         return new RSAKey.Builder(rsaPublicKey)
                 .privateKey(rsaPrivateKey)

@@ -10,6 +10,7 @@ import com.dailynote.authentication.users.repo.UserRepository;
 import com.dailynote.authentication.users.util.SecurityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -30,6 +31,10 @@ import java.util.HexFormat;
 
 @Service
 public class UserService {
+
+    @Value("${TOKEN_EXPIRARY_TIME}")
+    private byte TOKEN_EXPIRY_TIME;
+
     private static final Logger log =
             LoggerFactory.getLogger(UserService.class);
 
@@ -111,7 +116,7 @@ public class UserService {
         }
 
         Instant issuedAt = Instant.now();
-        Instant expiresAt = issuedAt.plus(15, ChronoUnit.MINUTES);
+        Instant expiresAt = issuedAt.plus(TOKEN_EXPIRY_TIME, ChronoUnit.MINUTES);
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer("daily-note-auth")
                 .issuedAt(issuedAt)
