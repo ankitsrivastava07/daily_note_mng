@@ -102,18 +102,18 @@ async function refreshAccessToken(): Promise<string | null> {
 }
 
 function clearSessionAndRedirect(): void {
-    localStorage.removeItem("accessToken");
-    localStorage.removeItem("refreshToken");
-    localStorage.removeItem("tokenType");
-    localStorage.removeItem("userId");
-    localStorage.removeItem("userName");
-    localStorage.removeItem("userEmail");
+   // localStorage.removeItem("accessToken");
+   // localStorage.removeItem("refreshToken");
+   // localStorage.removeItem("tokenType");
+   // localStorage.removeItem("userId");
+   // localStorage.removeItem("userName");
+   // localStorage.removeItem("userEmail");
 
     if (
         window.location.pathname !== "/login" &&
         window.location.pathname !== "/register"
     ) {
-        window.location.href = "/login";
+       // window.location.href = "/login";
     }
 }
 
