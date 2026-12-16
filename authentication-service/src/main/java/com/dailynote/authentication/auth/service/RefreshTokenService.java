@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.Optional;
 
 @Service
 public class RefreshTokenService {
@@ -47,8 +48,14 @@ public class RefreshTokenService {
                     || !"refresh".equals(tokenType)) {
                 throw new BadCredentialsException("Invalid refresh token");
             }
-
+            log.info("Refresh token hash lookup started");
             String tokenHash = hashToken(refreshToken);
+            Optional<RefreshTokenEntity> storedTokenOptional =
+                    repository.findByTokenHash(tokenHash);
+
+            log.info("Refresh token hash matched in database: {}",
+                    storedTokenOptional.isPresent());
+
             RefreshTokenEntity storedToken = repository
                     .findByTokenHash(tokenHash)
                     .orElseThrow(() ->
