@@ -146,9 +146,12 @@ function ShortNoteView() {
 
         try {
             const noteId = id?.trim() || "";
+            const deleteUrl = `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(noteId)}?attachment=${hasAttachments}`;
+
+            console.info("[ShortNote] Delete URL:", JSON.stringify(deleteUrl));
+
             const res = await apiFetch(
-                `${API_BASE_URL}/api/v1/short-note/${encodeURIComponent(noteId)}
-                ?attachment=${hasAttachments}`,
+                deleteUrl,
                 {
                     method: "DELETE",
                     headers: {
