@@ -1,4 +1,4 @@
-package com.dailynote.authentication.users.dto;
+package com.dailynote.authentication.auth.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
@@ -13,6 +13,11 @@ public class LoginRequest {
     private String password;
 
     public LoginRequest() {
+    }
+
+    public LoginRequest(String email, String password) {
+        this.email = email;
+        this.password = password;
     }
 
     public String getEmail() {
