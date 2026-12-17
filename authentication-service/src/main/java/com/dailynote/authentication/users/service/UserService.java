@@ -32,17 +32,11 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
-    private final JwtEncoder jwtEncoder;
-    private final StringRedisTemplate stringRedisTemplate;
 
     public UserService(UserRepository userRepository,
-                       PasswordEncoder passwordEncoder,
-                       JwtEncoder jwtEncoder,
-                       StringRedisTemplate stringRedisTemplate) {
+                       PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
-        this.jwtEncoder = jwtEncoder;
-        this.stringRedisTemplate = stringRedisTemplate;
     }
 
     public RegisterResponse registerUser(RegisterRequest request) {
@@ -80,66 +74,6 @@ public class UserService {
         );
     }
 
-    /*public ApiResponse loginUser(LoginRequest request) {
-        log.info("User login request received");
-        String email = request.getEmail().trim().toLowerCase();
-        Users user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.UNAUTHORIZED,
-                        "Invalid email or password"
-                ));
-        ApiResponse response = new ApiResponse();
-        if (!Boolean.TRUE.equals(user.getEmailverified())) {
-            response.setSuccess(false);
-            response.setMessage("Please verify your email before login");
-            log.info("Login rejected: Email not verified for userId: {}", user.getId());
-            return response;
-        }
-
-        if (!user.isEnabled()
-                || !passwordEncoder.matches(
-                request.getPassword(), user.getPassword())) {
-
-            log.info("User login rejected due to invalid credentials");
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Invalid email or password"
-            );
-        }
-
-        Instant issuedAt = Instant.now();
-        Instant expiresAt = issuedAt.plus(TOKEN_EXPIRY_TIME, ChronoUnit.MINUTES);
-        JwtClaimsSet claims = JwtClaimsSet.builder()
-                .issuer("daily-note-auth")
-                .issuedAt(issuedAt)
-                .expiresAt(expiresAt)
-                .subject(user.getId())
-                .claim("email", user.getEmail())
-                .claim("role", user.getRole())
-                .build();
-
-        JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256)
-                .build();
-
-        String accessToken = jwtEncoder.encode(
-                JwtEncoderParameters.from(header, claims)
-        ).getTokenValue();
-
-        log.info("User login completed successfully");
-        response.setData(new LoginResponse(
-                accessToken,
-                "Bearer",
-                900,
-                user.getId(),
-                user.getName(),
-                user.getEmail(),
-                user.getRole()
-        ));
-        response.setSuccess(true);
-        response.setMessage("Login completed successfully");
-        return response;
-    }*/
-
     public ApiResponse verifyEmail(String token) {
         log.info("Email verification request received");
         ApiResponse response = new ApiResponse();
@@ -170,37 +104,5 @@ public class UserService {
         response.setSuccess(false);
         log.info("Email verification token expired for userId: {}", user.getId());
         return response;
-    }
-
-    public void logout(Jwt jwt) {
-        Instant expiry = jwt.getExpiresAt();
-
-        if (expiry == null) {
-            return;
-        }
-
-        long ttl = Duration.between(
-                Instant.now(), expiry
-        ).getSeconds();
-
-        if (ttl > 0) {
-            String tokenHash = hashToken(jwt.getTokenValue());
-            stringRedisTemplate.opsForValue().set(
-                    "blacklisted-token:" + tokenHash,
-                    "revoked",
-                    Duration.ofSeconds(ttl)
-            );
-            log.info("JWT token successfully blacklisted");
-        }
-    }
-
-    private String hashToken(String token) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(token.getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(hash);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 algorithm unavailable", e);
-        }
     }
 }

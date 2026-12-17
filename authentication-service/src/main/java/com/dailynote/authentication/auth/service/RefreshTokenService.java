@@ -50,11 +50,6 @@ public class RefreshTokenService {
             }
             log.info("Refresh token hash lookup started");
             String tokenHash = hashToken(refreshToken);
-            Optional<RefreshTokenEntity> storedTokenOptional =
-                    repository.findByTokenHash(tokenHash);
-
-            log.info("Refresh token hash matched in database: {}",
-                    storedTokenOptional.isPresent());
 
             RefreshTokenEntity storedToken = repository
                     .findByTokenHash(tokenHash)
@@ -62,6 +57,8 @@ public class RefreshTokenService {
                             new BadCredentialsException(
                                     "Refresh token not found"));
 
+            log.info("Refresh token hash matched in database: {}",
+                    Optional.ofNullable(storedToken).isPresent());
             log.info(
                     "Refresh token DB validation: userIdMatch={}, revoked={}, dbExpiry={}, currentTime={}",
                     userId.equals(storedToken.getUserId()),

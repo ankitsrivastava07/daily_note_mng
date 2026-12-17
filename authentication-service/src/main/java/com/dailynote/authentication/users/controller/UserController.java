@@ -43,16 +43,6 @@ public class UserController {
         return new ResponseEntity<>(apiResponse, HttpStatus.OK);
     }
 
-    @PostMapping("/logout")
-    public ResponseEntity<ApiResponse> logout(
-            @AuthenticationPrincipal Jwt jwt) {
-        log.info("Logout request received");
-        userService.logout(jwt);
-        ApiResponse response = new ApiResponse();
-        response.setMessage("Logout successful");
-        return ResponseEntity.ok(response);
-    }
-
     @GetMapping("/test")
     public String test() {
         return "JWT authentication successful";
