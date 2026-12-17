@@ -5,6 +5,7 @@
 const AUTH_BASE_URL =
     import.meta.env.VITE_AUTH_SERVICE || "http://localhost:9098/api/auth";
 
+// Shared refresh promise to prevent concurrent refresh calls
 let refreshPromise: Promise<string | null> | null = null;
 
 function isPresignedStorageUrl(url: URL): boolean {
@@ -22,6 +23,7 @@ function isPresignedStorageUrl(url: URL): boolean {
 function isPublicAuthUrl(url: URL): boolean {
     const authUrl = new URL(AUTH_BASE_URL);
     const authPath = url.pathname.replace(/\/+$/, "");
+
     const publicEndpoints = [
         "/login",
         "/register",
@@ -36,71 +38,70 @@ function isPublicAuthUrl(url: URL): boolean {
 }
 
 async function refreshAccessToken(): Promise<string | null> {
+
+    // Reuse the ongoing refresh request
     if (refreshPromise) {
+        console.info("[apiFetch] Refresh already in progress, waiting");
         return refreshPromise;
     }
 
     refreshPromise = (async () => {
-        const refreshToken = localStorage.getItem("refreshToken");
-
-        if (!refreshToken) {
-            console.info("[apiFetch] Refresh token not found");
-            return null;
-        }
 
         try {
-            console.info("[apiFetch] Refreshing access token");
+            const refreshToken = localStorage.getItem("refreshToken");
+
+            if (!refreshToken) {
+                console.info("[apiFetch] Refresh token missing");
+                return null;
+            }
+
+            console.info("[apiFetch] Starting single refresh request");
 
             const response = await fetch(
-                `${AUTH_BASE_URL}/refresh-token`,
+                `${AUTH_BASE_URL.replace(/\/+$/, "")}/refresh-token`,
                 {
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json"
                     },
-                    body: JSON.stringify({ refreshToken })
+                    body: JSON.stringify({
+                        refreshToken: refreshToken
+                    })
                 }
             );
 
             if (!response.ok) {
-                console.info("[apiFetch] Token refresh failed", {
-                    status: response.status
-                });
+                console.info("[apiFetch] Refresh failed:", response.status);
                 return null;
             }
 
-            const result = await response.json();
-            const data = result.data ?? result;
+            const data = await response.json();
 
             if (!data.accessToken || !data.refreshToken) {
-                console.info("[apiFetch] Invalid refresh response");
+                console.info("[apiFetch] Refresh response missing tokens");
                 return null;
             }
 
+            // Synchronously save both tokens
             localStorage.setItem("accessToken", data.accessToken);
             localStorage.setItem("refreshToken", data.refreshToken);
 
-            if (data.tokenType) {
-                localStorage.setItem("tokenType", data.tokenType);
-            }
-
-            console.info("[apiFetch] Access token refreshed successfully");
+            console.info("[apiFetch] New tokens saved successfully");
 
             return data.accessToken;
 
         } catch (error) {
             console.info("[apiFetch] Refresh request failed", error);
             return null;
+
+        } finally {
+            refreshPromise = null;
         }
+
     })();
 
-    try {
-        return await refreshPromise;
-    } finally {
-        refreshPromise = null;
-    }
+    return refreshPromise;
 }
-
 
 export async function apiFetch(
     input: RequestInfo | URL,
@@ -124,8 +125,15 @@ export async function apiFetch(
     const isPublic = isPublicAuthUrl(url);
     const isS3 = isPresignedStorageUrl(url);
 
+    // Store the token used for this original request
+    let accessTokenUsed: string | null = null;
+
     if (!isPublic && !isS3) {
+
         const token = localStorage.getItem("accessToken");
+
+        accessTokenUsed = token;
+
         const userId =
             localStorage.getItem("userId") ||
             localStorage.getItem("userid");
@@ -162,25 +170,48 @@ export async function apiFetch(
     // First API request
     let response = await executeRequest();
 
-    // Refresh only expired/unauthorized backend requests.
+    // Refresh only expired/unauthorized backend requests
     if (
         response.status === 401 &&
         !isPublic &&
         !isS3
     ) {
+
         console.info("[apiFetch] Received 401, attempting token refresh");
 
-        const newAccessToken = await refreshAccessToken();
+        // Another request may already have refreshed the token
+        const latestAccessToken =
+            localStorage.getItem("accessToken");
 
-        if (!newAccessToken) {
-            console.info("[apiFetch] Refresh unavailable; keeping current page and session state");
-            return response;
+        if (
+            latestAccessToken &&
+            accessTokenUsed &&
+            latestAccessToken !== accessTokenUsed
+        ) {
+
+            console.info("[apiFetch] Access token already updated, skipping refresh");
+
+            headers.set(
+                "Authorization",
+                `${localStorage.getItem("tokenType") || "Bearer"} ${latestAccessToken}`
+            );
+
+        } else {
+
+            console.info("[apiFetch] Refreshing access token");
+
+            const newAccessToken = await refreshAccessToken();
+
+            if (!newAccessToken) {
+                console.info("[apiFetch] Refresh unavailable; keeping current page and session state");
+                return response;
+            }
+
+            headers.set(
+                "Authorization",
+                `${localStorage.getItem("tokenType") || "Bearer"} ${newAccessToken}`
+            );
         }
-
-        headers.set(
-            "Authorization",
-            `${localStorage.getItem("tokenType") || "Bearer"} ${newAccessToken}`
-        );
 
         console.info("[apiFetch] Retrying original API request");
 
