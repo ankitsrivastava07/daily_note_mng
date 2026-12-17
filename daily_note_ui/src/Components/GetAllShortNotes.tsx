@@ -5,16 +5,7 @@ import { apiFetch } from "../service/apiFetch";
 import "./CSS/GetAllShortNotes.css";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
-const DMS_API_BASE_URL = import.meta.env.VITE_DMS_API_BASE_URL;
 const PAGE_SIZE = 10;
-
-type Attachment = {
-    id?: string | number;
-    fileName: string;
-    downloadUrl: string;
-    key?: string;
-    contentType?: string;
-};
 
 type ShortNote = {
     id: string;
@@ -22,7 +13,6 @@ type ShortNote = {
     category?: string;
     createdAt?: string;
     numberOfAttachments?: number;
-    attachments?: Attachment[];
 };
 
 type ListResponse = {
@@ -124,7 +114,16 @@ function GetAllShortNotes() {
                         "The server returned an unexpected response."
                     );
                 }
+
+                const items = result.items || [];
                 const nextKey = result.lastEvaluatedKey || null;
+
+                // Keep the list page lightweight: attachments are fetched only
+                // when a note is opened or its attachments are requested.
+                setShortNotes(previous =>
+                    cursor ? [...previous, ...items] : items
+                );
+
                 setLastEvaluatedKey(nextKey);
                 setHasMore(Boolean(nextKey));
             } catch (err) {
