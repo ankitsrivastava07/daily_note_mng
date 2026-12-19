@@ -28,7 +28,7 @@ public class SecurityConfig {
     ) throws Exception {
 
         http
-               // .cors(Customizer.withDefaults())
+                //.cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
                 .sessionManagement(session ->
                         session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
@@ -39,7 +39,7 @@ public class SecurityConfig {
                                         "/api/auth/register",
                                         "/api/auth/login",
                                         "/api/auth/refresh-token",
-                                        "/.well-known/jwks.json"
+                                        "/api/user/contact"
                                 ).permitAll()
                                 .anyRequest().authenticated()
                 )

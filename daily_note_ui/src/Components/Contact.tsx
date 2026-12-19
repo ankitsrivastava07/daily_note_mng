@@ -26,7 +26,7 @@ function Contact({ onSubmitContact }) {
         setSuccess("");
     };
 
-    const handleSubmit = async (e) => {
+    const handleFormSubmit = async (e) => {
         e.preventDefault();
 
         setError("");
@@ -173,7 +173,7 @@ function Contact({ onSubmitContact }) {
                                                 <div className="cl-col-md-12">
                                                     <div className="cl-form-group">
 
-                                                        <button
+                                                        <button onSubmit={handleFormSubmit}
                                                             type="submit"
                                                             className="cl-btn cl-btn-primary"
                                                             disabled={loading}

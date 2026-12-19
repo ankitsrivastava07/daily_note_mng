@@ -2,27 +2,23 @@ package com.dailynote.authentication.users.service;
 
 import com.dailynote.authentication.users.dto.ApiResponse;
 import com.dailynote.authentication.users.dto.RegisterResponse;
+import com.dailynote.authentication.users.entity.Quotation;
 import com.dailynote.authentication.users.entity.RegisterRequest;
 import com.dailynote.authentication.users.entity.Users;
 import com.dailynote.authentication.users.repo.UserRepository;
 import com.dailynote.authentication.users.util.SecurityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.jwt.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.ObjectMapper;
 
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.Map;
 import java.util.UUID;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 
 @Service
 public class UserService {
@@ -32,10 +28,13 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final MongoTemplate mongoTemplate;
 
     public UserService(UserRepository userRepository,
-                       PasswordEncoder passwordEncoder) {
+                       PasswordEncoder passwordEncoder,
+                       MongoTemplate mongoTemplate) {
         this.userRepository = userRepository;
+        this.mongoTemplate = mongoTemplate;
         this.passwordEncoder = passwordEncoder;
     }
 
@@ -104,5 +103,13 @@ public class UserService {
         response.setSuccess(false);
         log.info("Email verification token expired for userId: {}", user.getId());
         return response;
+    }
+
+    public void contact(Map<String, Object> payload) {
+        ObjectMapper mapper = new ObjectMapper();
+        Quotation quotation =
+                mapper
+                        .convertValue(payload, Quotation.class);
+        mongoTemplate.save(quotation);
     }
 }
