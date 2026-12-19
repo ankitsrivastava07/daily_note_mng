@@ -2,8 +2,15 @@
 import React, { useState } from "react";
 import "./CSS/Contact.css";
 
-function Contact({ onSubmitContact }) {
-    const [formData, setFormData] = useState({
+type ContactFormData = {
+    name: string;
+    email: string;
+    subject: string;
+    message: string;
+};
+
+function Contact() {
+    const [formData, setFormData] = useState<ContactFormData>({
         name: "",
         email: "",
         subject: "",
@@ -14,7 +21,9 @@ function Contact({ onSubmitContact }) {
     const [success, setSuccess] = useState("");
     const [error, setError] = useState("");
 
-    const handleChange = (e) => {
+    const handleChange = (
+        e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
+    ) => {
         const { name, value } = e.target;
 
         setFormData(prev => ({
@@ -26,7 +35,9 @@ function Contact({ onSubmitContact }) {
         setSuccess("");
     };
 
-    const handleFormSubmit = async (e) => {
+    const handleSubmit = async (
+        e: React.FormEvent<HTMLFormElement>
+    ) => {
         e.preventDefault();
 
         setError("");
@@ -45,14 +56,41 @@ function Contact({ onSubmitContact }) {
         try {
             setLoading(true);
 
-            // Connect your Spring Boot API through this callback.
-            if (onSubmitContact) {
-                await onSubmitContact(formData);
-            } else {
-                throw new Error("Contact API is not configured.");
+            const contactApiUrl = import.meta.env.VITE_AUTH_SERVICE.replace(
+                "/api/auth",
+                "/api/user/contact"
+            );
+
+            console.log("Form Data Submitted:", formData);
+
+            const response = await fetch(contactApiUrl, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    template_params: {
+                        name: formData.name,
+                        email: formData.email,
+                        subject: formData.subject,
+                        message: formData.message
+                    }
+                })
+            });
+
+            const data = await response.json().catch(() => null);
+
+            if (!response.ok) {
+                throw new Error(
+                    data?.message ||
+                    `Failed to send message. HTTP Status: ${response.status}`
+                );
             }
 
-            setSuccess("Your message has been sent successfully!");
+            setSuccess(
+                data?.message ||
+                "Your message has been sent successfully!"
+            );
 
             setFormData({
                 name: "",
@@ -61,11 +99,11 @@ function Contact({ onSubmitContact }) {
                 message: ""
             });
 
-        } catch (err) {
+        } catch (err: unknown) {
             setError(
-                err?.response?.data?.message ||
-                err?.message ||
-                "Unable to send your message. Please try again."
+                err instanceof Error
+                    ? err.message
+                    : "Unable to send your message. Please try again."
             );
         } finally {
             setLoading(false);
@@ -73,8 +111,8 @@ function Contact({ onSubmitContact }) {
     };
 
     return (
-<section className="ftco-section contact-page">
-                <div className="cl-container">
+        <section className="ftco-section contact-page">
+            <div className="cl-container">
 
                 <div className="cl-row cl-justify-content-center">
                     <div className="cl-col-md-6 cl-text-center cl-mb-5">
@@ -160,7 +198,7 @@ function Contact({ onSubmitContact }) {
                                                         <textarea
                                                             className="cl-form-control"
                                                             name="message"
-                                                            rows="7"
+                                                            rows={7}
                                                             placeholder="Message"
                                                             value={formData.message}
                                                             onChange={handleChange}
@@ -173,7 +211,7 @@ function Contact({ onSubmitContact }) {
                                                 <div className="cl-col-md-12">
                                                     <div className="cl-form-group">
 
-                                                        <button onSubmit={handleFormSubmit}
+                                                        <button
                                                             type="submit"
                                                             className="cl-btn cl-btn-primary"
                                                             disabled={loading}
@@ -205,7 +243,7 @@ function Contact({ onSubmitContact }) {
                                             <div className="text cl-pl-3">
                                                 <p>
                                                     <span>Address:</span>
-                                                    Marathaili Bengaluru, Karnataka, India
+                                                    Marathahalli Bengaluru, Karnataka, India
                                                 </p>
                                             </div>
                                         </div>
@@ -215,7 +253,7 @@ function Contact({ onSubmitContact }) {
                                             <div className="text cl-pl-3">
                                                 <p>
                                                     <span>Phone:</span>
-                                                    <a href="tel:+911234567890">
+                                                    <a href="tel:+919717678447">
                                                         +91 9717678447
                                                     </a>
                                                 </p>
@@ -227,7 +265,7 @@ function Contact({ onSubmitContact }) {
                                             <div className="text cl-pl-3">
                                                 <p>
                                                     <span>Email:</span>
-                                                    <a href="mailto:info@example.com">
+                                                    <a href="mailto:ankitsrivastava7835@gmail.com">
                                                         ankitsrivastava7835@gmail.com
                                                     </a>
                                                 </p>
@@ -239,7 +277,7 @@ function Contact({ onSubmitContact }) {
                                             <div className="text cl-pl-3">
                                                 <p>
                                                     <span>Website:</span>
-                                                    <a href="">
+                                                    <a href="#">
                                                         Coming Soon
                                                     </a>
                                                 </p>

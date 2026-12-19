@@ -40,9 +40,16 @@ import Register from './Components/Register';
 
 function ProtectedRoute() {
     const token = localStorage.getItem('accessToken');
+    const location = useLocation();
 
     if (!token) {
-        return <Navigate to="/login" replace />;
+        return (
+            <Navigate
+                to="/login"
+                state={{ from: location }}
+                replace
+            />
+        );
     }
 
     return <Outlet />;

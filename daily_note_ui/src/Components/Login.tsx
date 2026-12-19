@@ -1,10 +1,11 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { login } from "../service/authService";
 import "./CSS/Auth.css";
 
 export default function Login() {
     const navigate = useNavigate();
+    const location = useLocation();
 
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
@@ -19,7 +20,18 @@ export default function Login() {
         try {
             setLoading(true);
             await login({ email, password });
-            navigate("/", { replace: true });
+
+            // Return to the originally requested protected route after login.
+            const from = location.state?.from;
+            const redirectTo =
+                from &&
+                typeof from.pathname === "string" &&
+                from.pathname.startsWith("/") &&
+                !from.pathname.startsWith("//")
+                    ? `${from.pathname}${from.search || ""}${from.hash || ""}`
+                    : "/";
+
+            navigate(redirectTo, { replace: true });
         } catch (err) {
             setError(
                 err instanceof Error ? err.message : "Unable to login"
