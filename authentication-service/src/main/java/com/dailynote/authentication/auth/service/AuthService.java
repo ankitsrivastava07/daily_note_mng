@@ -26,18 +26,49 @@ public class AuthService {
     private static final Logger log =
             LoggerFactory.getLogger(AuthService.class);
 
+    private final AuthenticationManager authenticationManager;
     private final RefreshTokenService refreshTokenService;
     private final StringRedisTemplate stringRedisTemplate;
+    private final JwtService jwtService;
 
     public AuthService(RefreshTokenService refreshTokenService,
-                       StringRedisTemplate stringRedisTemplate) {
+                       StringRedisTemplate stringRedisTemplate,
+                       AuthenticationManager authenticationManager,
+                       JwtService jwtService) {
 
         this.refreshTokenService = refreshTokenService;
         this.stringRedisTemplate = stringRedisTemplate;
+        this.authenticationManager = authenticationManager;
+        this.jwtService = jwtService;
     }
 
     public LoginResponse login(LoginRequest request) {
-        return null;
+        log.info("Authenticating user login request");
+        Authentication authentication =
+                authenticationManager.authenticate(
+                        new UsernamePasswordAuthenticationToken(
+                                request.getEmail(),
+                                request.getPassword()
+                        )
+                );
+
+        String userId = authentication.getName();
+        log.info("User authenticated successfully: {}", userId);
+
+        String accessToken =
+                jwtService.generateAccessToken(userId);
+
+        String refreshToken =
+                refreshTokenService.createRefreshToken(userId);
+
+        log.info("Login tokens generated successfully for userId: {}", request.getEmail());
+
+        return new LoginResponse(
+                accessToken,
+                refreshToken,
+                "Bearer", userId,
+                jwtService.getAccessExpiration() / 1000
+        );
     }
 
     public RefreshTokenResponse refreshToken(RefreshTokenRequest request) {
