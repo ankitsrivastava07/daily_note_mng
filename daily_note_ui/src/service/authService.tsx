@@ -4,8 +4,6 @@ const AUTH_BASE_URL =
     import.meta.env.VITE_AUTH_SERVICE ||
     "http://localhost:9098/api/auth";
 
-const VITE_API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:9098/api";
-
 interface LoginRequest {
     email: string;
     password: string;
@@ -164,6 +162,11 @@ export async function register(user: RegisterRequest) {
 
     if (!response.ok || !result.success) {
         throw new Error(result.message || "Registration failed");
+    }
+
+    if(result.success === true) {
+        console.info("Registration successful:", result.message);
+        window.location.replace("/");
     }
 
     return result;

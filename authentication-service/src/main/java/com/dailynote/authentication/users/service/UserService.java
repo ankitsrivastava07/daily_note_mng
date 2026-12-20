@@ -38,7 +38,7 @@ public class UserService {
         this.passwordEncoder = passwordEncoder;
     }
 
-    public RegisterResponse registerUser(RegisterRequest request) {
+    public ApiResponse registerUser(RegisterRequest request) {
         log.info("User registration request received");
         String email = request.getEmail().trim().toLowerCase();
         if (userRepository.existsByEmailIgnoreCase(email)) {
@@ -65,12 +65,17 @@ public class UserService {
         );
         Users savedUser = userRepository.save(user);
         log.info("User registration completed successfully");
-        return new RegisterResponse(
+
+        ApiResponse apiResponse = new ApiResponse();
+        apiResponse.setData(new RegisterResponse(
                 savedUser.getId(),
                 savedUser.getName(),
                 savedUser.getEmail(),
                 savedUser.getRole()
-        );
+        ));
+        apiResponse.setMessage("User registration completed successfully");
+        apiResponse.setSuccess(Boolean.TRUE);
+        return apiResponse;
     }
 
     public ApiResponse verifyEmail(String token) {
