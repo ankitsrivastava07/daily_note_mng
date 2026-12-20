@@ -37,7 +37,8 @@ export default function Register() {
             });
 
             setSuccess(result.message || "Account created successfully.");
-            window.location.replace("/");
+            console.info("Registration successful. Redirecting to home page.");
+            navigate("/", { replace: true });
 
         } catch (err) {
             setError(

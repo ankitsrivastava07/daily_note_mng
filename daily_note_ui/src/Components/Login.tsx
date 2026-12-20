@@ -20,18 +20,17 @@ export default function Login() {
         try {
             setLoading(true);
             await login({ email, password });
-
-            // Return to the originally requested protected route after login.
             const from = location.state?.from;
-            const redirectTo =
-                from &&
-                typeof from.pathname === "string" &&
-                from.pathname.startsWith("/") &&
-                !from.pathname.startsWith("//")
-                    ? `${from.pathname}${from.search || ""}${from.hash || ""}`
-                    : "/";
+            if (from && typeof from.pathname === "string") {
+                const redirectTo =
+                    from.pathname.startsWith("/") && !from.pathname.startsWith("//")
+                        ? `${from.pathname}${from.search || ""}${from.hash || ""}`
+                        : "/";
 
-            navigate(redirectTo, { replace: true });
+                navigate(redirectTo, { replace: true });
+            } else {
+                navigate("/", { replace: true });
+            }
         } catch (err) {
             setError(
                 err instanceof Error ? err.message : "Unable to login"

@@ -148,7 +148,9 @@ interface RegisterRequest {
 
 export async function register(user: RegisterRequest) {
 
-    const registerUrl = new URL(`${AUTH_BASE_URL}/api/user/register`).origin + '/api/user/register';
+    const registerUrl =
+        `${new URL(AUTH_BASE_URL).origin}/api/user/register`;
+
     const response = await fetch(registerUrl, {
         method: "POST",
         headers: {
@@ -158,16 +160,39 @@ export async function register(user: RegisterRequest) {
         body: JSON.stringify(user)
     });
 
-    const data = await response.json();
+    const responseText = await response.text();
 
-    localStorage.setItem("accessToken", data.accessToken);
-    localStorage.setItem("refreshToken", data.refreshToken);
-    localStorage.setItem("expiresIn", String(data.expiresIn));
-    localStorage.setItem("userId", data.userId);
+    let data: any = {};
 
-    if (!response.ok || !data.success) {
+    if (responseText) {
+        try {
+            data = JSON.parse(responseText);
+        } catch {
+            console.info("Register API returned an invalid JSON response");
+        }
+    }
+
+    console.log("Register result:", data);
+
+    if (!response.ok || data.success !== true) {
         throw new Error(data.message || "Registration failed");
     }
+
+    // Store tokens only when backend actually returns them
+    const tokenData = data.data || data;
+
+    if (tokenData.accessToken && tokenData.refreshToken) {
+
+        localStorage.setItem("accessToken", tokenData.accessToken);
+        localStorage.setItem("refreshToken", tokenData.refreshToken);
+        localStorage.setItem("expiresIn", String(tokenData.expiresIn));
+
+        if (tokenData.userId) {
+            localStorage.setItem("userId", tokenData.userId);
+        }
+    }
+
+    console.info("Registration successful");
 
     return data;
 }
