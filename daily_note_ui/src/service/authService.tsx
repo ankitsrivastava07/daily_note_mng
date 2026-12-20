@@ -21,7 +21,7 @@ interface LoginResponseData {
 
 export async function login(credentials: LoginRequest) {
 
-    const response = await fetch(`${AUTH_BASE_URL}/login`, {
+    const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}/login`, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
