@@ -87,10 +87,8 @@ public class AuthService {
             log.info("Login failed: Invalid email or password");
 
             ApiResponse response = new ApiResponse();
-            Map<String, Object> error = new HashMap<>();
-            error.put("error", "Invalid email or password");
             response.setSuccess(Boolean.FALSE);
-            response.setData(error);
+            response.setMessage("Invalid email or password");
             return response;
 
         } catch (AuthenticationException ex) {
