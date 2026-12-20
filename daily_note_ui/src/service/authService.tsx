@@ -4,7 +4,7 @@ const AUTH_BASE_URL =
     import.meta.env.VITE_AUTH_SERVICE ||
     "http://localhost:9098/api/auth";
 
-const VITE_API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:9098/api";   
+const VITE_API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:9098/api";
 
 interface LoginRequest {
     email: string;
@@ -149,7 +149,9 @@ interface RegisterRequest {
 }
 
 export async function register(user: RegisterRequest) {
-    const response = await fetch(`${AUTH_BASE_URL}/api/user/register`, {
+
+    const registerUrl = new URL(`${AUTH_BASE_URL}/api/user/register`).origin + '/api/user/register';
+    const response = await fetch(registerUrl, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
