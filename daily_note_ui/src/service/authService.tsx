@@ -4,6 +4,8 @@ const AUTH_BASE_URL =
     import.meta.env.VITE_AUTH_SERVICE ||
     "http://localhost:9098/api/auth";
 
+const VITE_API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:9098/api";   
+
 interface LoginRequest {
     email: string;
     password: string;
@@ -21,7 +23,7 @@ interface LoginResponseData {
 
 export async function login(credentials: LoginRequest) {
 
-    const response = await fetch(`${import.meta.env.VITE_API_BASE_URL}/login`, {
+    const response = await fetch(`${AUTH_BASE_URL}/login`, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
@@ -147,7 +149,7 @@ interface RegisterRequest {
 }
 
 export async function register(user: RegisterRequest) {
-    const response = await fetch(`${AUTH_BASE_URL}/register`, {
+    const response = await fetch(`${VITE_API_BASE_URL}/register`, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
