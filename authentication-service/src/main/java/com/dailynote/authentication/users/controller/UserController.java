@@ -1,5 +1,6 @@
 package com.dailynote.authentication.users.controller;
 
+import com.dailynote.authentication.auth.dto.LoginResponse;
 import com.dailynote.authentication.users.dto.ApiResponse;
 import com.dailynote.authentication.users.dto.RegisterResponse;
 import com.dailynote.authentication.users.entity.RegisterRequest;
@@ -29,11 +30,11 @@ public class UserController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<ApiResponse> register(
+    public ResponseEntity<LoginResponse> register(
             @Valid @RequestBody RegisterRequest request) {
 
         log.debug("REST request to save Register : {}", request);
-        ApiResponse response = userService.registerUser(request);
+        LoginResponse response = userService.registerUser(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
