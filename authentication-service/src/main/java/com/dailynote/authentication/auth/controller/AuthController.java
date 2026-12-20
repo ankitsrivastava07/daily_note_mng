@@ -31,9 +31,9 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
+    public ResponseEntity<ApiResponse> login(@Valid @RequestBody LoginRequest request) {
         log.info("Login request received");
-        LoginResponse response = authService.login(request);
+        ApiResponse response = authService.login(request);
         log.info("Login completed successfully");
         return ResponseEntity.ok(response);
     }
