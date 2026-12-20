@@ -67,7 +67,7 @@ function AppLayout() {
     const token = localStorage.getItem('accessToken');
     const userId = localStorage.getItem('userId') || '';
 
-    const userName = localStorage.getItem('userName') || 'My Account';
+    const userName =  localStorage.getItem('fullName') || 'My Account';
     const userEmail = localStorage.getItem('userEmail') || '';
 
     const initials = userName

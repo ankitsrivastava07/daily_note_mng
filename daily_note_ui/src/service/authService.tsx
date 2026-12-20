@@ -10,6 +10,7 @@ interface LoginRequest {
 }
 
 interface LoginResponseData {
+    fullName: string;
     accessToken: string;
     refreshToken: string;
     tokenType: string;
@@ -192,6 +193,7 @@ export async function register(user: RegisterRequest) {
     localStorage.setItem("accessToken", data.accessToken);
     localStorage.setItem("refreshToken", data.refreshToken);
     localStorage.setItem("expiresIn", String(data.expiresIn));
+    localStorage.setItem("fullName", data.fullName || user.name);
 
     if (data.userId) {
         localStorage.setItem("userId", data.userId);
