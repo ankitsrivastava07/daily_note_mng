@@ -1,5 +1,8 @@
 package com.dailynote.authentication.users.service;
 
+import com.dailynote.authentication.auth.dto.LoginResponse;
+import com.dailynote.authentication.auth.service.JwtService;
+import com.dailynote.authentication.auth.service.RefreshTokenService;
 import com.dailynote.authentication.users.dto.ApiResponse;
 import com.dailynote.authentication.users.dto.RegisterResponse;
 import com.dailynote.authentication.users.entity.Quotation;
@@ -29,16 +32,22 @@ public class UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final MongoTemplate mongoTemplate;
+    private final JwtService jwtService;
+    private final RefreshTokenService refreshTokenService;
 
     public UserService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
-                       MongoTemplate mongoTemplate) {
+                       MongoTemplate mongoTemplate,
+                       JwtService jwtService,
+                       RefreshTokenService refreshTokenService) {
         this.userRepository = userRepository;
         this.mongoTemplate = mongoTemplate;
         this.passwordEncoder = passwordEncoder;
+        this.jwtService = jwtService;
+        this.refreshTokenService = refreshTokenService;
     }
 
-    public ApiResponse registerUser(RegisterRequest request) {
+    public LoginResponse registerUser(RegisterRequest request) {
         log.info("User registration request received");
         String email = request.getEmail().trim().toLowerCase();
         if (userRepository.existsByEmailIgnoreCase(email)) {
@@ -66,16 +75,12 @@ public class UserService {
         Users savedUser = userRepository.save(user);
         log.info("User registration completed successfully");
 
-        ApiResponse apiResponse = new ApiResponse();
-        apiResponse.setData(new RegisterResponse(
+        return new LoginResponse(
+                jwtService.generateAccessToken(request.getEmail()),
+                refreshTokenService.createRefreshToken(request.getEmail()),
+                "Bearer",
                 savedUser.getId(),
-                savedUser.getName(),
-                savedUser.getEmail(),
-                savedUser.getRole()
-        ));
-        apiResponse.setMessage("User registration completed successfully");
-        apiResponse.setSuccess(Boolean.TRUE);
-        return apiResponse;
+                jwtService.getAccessExpiration() / 1000);
     }
 
     public ApiResponse verifyEmail(String token) {

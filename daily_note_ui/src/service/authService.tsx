@@ -158,16 +158,16 @@ export async function register(user: RegisterRequest) {
         body: JSON.stringify(user)
     });
 
-    const result = await response.json();
+    const data = await response.json();
 
-    if (!response.ok || !result.success) {
-        throw new Error(result.message || "Registration failed");
+    localStorage.setItem("accessToken", data.accessToken);
+    localStorage.setItem("refreshToken", data.refreshToken);
+    localStorage.setItem("expiresIn", String(data.expiresIn));
+    localStorage.setItem("userId", data.userId);
+
+    if (!response.ok || !data.success) {
+        throw new Error(data.message || "Registration failed");
     }
 
-    if(result.success === true) {
-        console.info("Registration successful:", result.message);
-        window.location.replace("/");
-    }
-
-    return result;
+    return data;
 }

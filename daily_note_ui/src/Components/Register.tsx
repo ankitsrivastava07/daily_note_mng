@@ -30,7 +30,6 @@ export default function Register() {
 
         try {
             setLoading(true);
-
             const result = await register({
                 name: name.trim(),
                 email: email.trim(),
@@ -38,10 +37,7 @@ export default function Register() {
             });
 
             setSuccess(result.message || "Account created successfully.");
-
-            window.setTimeout(() => {
-                navigate("/login", { replace: true });
-            }, 1200);
+            window.location.replace("/");
 
         } catch (err) {
             setError(
