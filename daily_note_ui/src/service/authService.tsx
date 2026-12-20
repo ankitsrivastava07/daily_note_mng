@@ -39,7 +39,7 @@ export async function login(credentials: LoginRequest) {
 
     if (responseText) {
         try {
-            result = JSON.parse(responseText);
+            result = JSON.parse(responseText).data || JSON.parse(responseText);
         } catch {
             console.info("Login API returned an invalid JSON response");
         }
