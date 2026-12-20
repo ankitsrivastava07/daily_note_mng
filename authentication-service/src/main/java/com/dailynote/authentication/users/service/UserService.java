@@ -3,6 +3,7 @@ package com.dailynote.authentication.users.service;
 import com.dailynote.authentication.auth.dto.LoginResponse;
 import com.dailynote.authentication.auth.service.JwtService;
 import com.dailynote.authentication.auth.service.RefreshTokenService;
+import com.dailynote.authentication.common.exception.exception.EmailAlreadyExistException;
 import com.dailynote.authentication.users.dto.ApiResponse;
 import com.dailynote.authentication.users.dto.RegisterResponse;
 import com.dailynote.authentication.users.entity.Quotation;
@@ -52,10 +53,7 @@ public class UserService {
         String email = request.getEmail().trim().toLowerCase();
         if (userRepository.existsByEmailIgnoreCase(email)) {
             log.info("User registration rejected because email already exists");
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Email is already registered"
-            );
+            throw new EmailAlreadyExistException("Email is already registered");
         }
 
         String encodedPassword =
