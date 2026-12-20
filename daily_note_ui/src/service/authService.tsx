@@ -18,6 +18,8 @@ interface LoginResponseData {
     userId?: string;
     name?: string;
     email?: string;
+    success?: boolean;
+    message?: string;
 }
 
 export async function login(credentials: LoginRequest) {
@@ -46,6 +48,10 @@ export async function login(credentials: LoginRequest) {
     console.log("Login result:", response);
 
     const data: LoginResponseData = result.data || result;
+
+    if (data.success === false) {
+        throw new Error(result.message);
+    }
 
     if (
         !response.ok ||
