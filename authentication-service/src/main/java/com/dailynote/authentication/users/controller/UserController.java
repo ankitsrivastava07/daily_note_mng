@@ -35,7 +35,9 @@ public class UserController {
 
         log.debug("REST request to save Register : {}", request);
         LoginResponse response = userService.registerUser(request);
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .body(response);
     }
 
     @GetMapping("/verify-email")
@@ -55,6 +57,11 @@ public class UserController {
         apiResponse.setSuccess(true);
         return new ResponseEntity<>(apiResponse, HttpStatus.OK);
     }
+
+  /*  @GetMapping
+    public ResponseEntity<ApiResponse> getUser(@AuthenticationPrincipal Jwt jwt) {
+
+    }*/
 
     @GetMapping("/test")
     public String test() {

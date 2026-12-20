@@ -5,7 +5,6 @@ import com.dailynote.authentication.auth.service.JwtService;
 import com.dailynote.authentication.auth.service.RefreshTokenService;
 import com.dailynote.authentication.common.exception.exception.EmailAlreadyExistException;
 import com.dailynote.authentication.users.dto.ApiResponse;
-import com.dailynote.authentication.users.dto.RegisterResponse;
 import com.dailynote.authentication.users.entity.Quotation;
 import com.dailynote.authentication.users.entity.RegisterRequest;
 import com.dailynote.authentication.users.entity.Users;
@@ -14,10 +13,8 @@ import com.dailynote.authentication.users.util.SecurityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.mongodb.core.MongoTemplate;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.LocalDateTime;
@@ -80,7 +77,9 @@ public class UserService {
                 refreshTokenService.createRefreshToken(request.getEmail()),
                 "Bearer",
                 savedUser.getId(),
-                jwtService.getAccessExpiration() / 1000);
+                jwtService.getAccessExpiration() / 1000,
+                user.getName()
+        );
     }
 
     public ApiResponse verifyEmail(String token) {
@@ -93,7 +92,8 @@ public class UserService {
                         new IllegalStateException("Invalid verification token"));
 
         if (user.getEmailVerificationTokenExpiry() != null &&
-                user.getEmailVerificationTokenExpiry().isAfter(LocalDateTime.now())) {
+                user.getEmailVerificationTokenExpiry()
+                        .isAfter(LocalDateTime.now())) {
 
             user.setEmailverified(true);
             user.setEmailVerificationTokenExpiry(null);

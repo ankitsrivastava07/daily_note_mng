@@ -52,7 +52,7 @@ public class AuthService {
                         )
                 );
 
-        String userId = authentication.getName();
+        String userId = authentication.getName().split("_##_")[1];
         log.info("User authenticated successfully: {}", userId);
 
         String accessToken =
@@ -62,12 +62,12 @@ public class AuthService {
                 refreshTokenService.createRefreshToken(userId);
 
         log.info("Login tokens generated successfully for userId: {}", request.getEmail());
-
         return new LoginResponse(
                 accessToken,
                 refreshToken,
                 "Bearer", userId,
-                jwtService.getAccessExpiration() / 1000
+                jwtService.getAccessExpiration() / 1000,
+                authentication.getName().split("_##_")[1]
         );
     }
 

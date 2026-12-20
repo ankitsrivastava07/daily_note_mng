@@ -54,7 +54,7 @@ public class CustomUserDetailsService implements UserDetailsService {
         log.info("User loaded successfully: {}", email);
 
         return org.springframework.security.core.userdetails.User
-                .withUsername(user.getId())
+                .withUsername(user.getId() + "_##_" + user.getName())
                 .password(user.getPassword())
                 .authorities(List.of(
                         new SimpleGrantedAuthority(authority)

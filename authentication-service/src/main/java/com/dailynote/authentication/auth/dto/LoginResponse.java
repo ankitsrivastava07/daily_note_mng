@@ -7,6 +7,15 @@ public class LoginResponse {
     private String tokenType;
     private long expiresIn;
     private String userId;
+    private String fullName;
+
+    public String getFullName() {
+        return fullName;
+    }
+
+    public void setFullName(String fullName) {
+        this.fullName = fullName;
+    }
 
     public String getUserId() {
         return userId;
@@ -21,13 +30,14 @@ public class LoginResponse {
             String refreshToken,
             String tokenType,
             String userId,
-            long expiresIn) {
+            long expiresIn, String fullName) {
 
         this.accessToken = accessToken;
         this.refreshToken = refreshToken;
         this.tokenType = tokenType;
         this.expiresIn = expiresIn;
         this.userId = userId;
+        this.fullName = fullName;
     }
 
     public String getAccessToken() {
