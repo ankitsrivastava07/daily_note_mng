@@ -52,7 +52,7 @@ public class AuthService {
                         )
                 );
 
-        String userId = authentication.getName().split("_##_")[1];
+        String userId = authentication.getName().split("_##_")[0];
         log.info("User authenticated successfully: {}", userId);
 
         String accessToken =
