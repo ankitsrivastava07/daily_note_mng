@@ -1,3 +1,4 @@
+/*
 package com.dailynote.authentication.common.config;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -39,3 +40,4 @@ public class CorsConfig {
         return source;
     }
 }
+*/
