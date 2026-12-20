@@ -36,7 +36,7 @@ export default function Register() {
                 password
             });
 
-            setSuccess(result.message || "Account created successfully.");
+            //setSuccess(result.message || "Account created successfully.");
             console.info("Registration successful. Redirecting to home page.");
             navigate("/", { replace: true });
 
