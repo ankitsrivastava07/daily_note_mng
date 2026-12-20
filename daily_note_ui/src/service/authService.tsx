@@ -149,7 +149,7 @@ interface RegisterRequest {
 }
 
 export async function register(user: RegisterRequest) {
-    const response = await fetch(`${VITE_API_BASE_URL}/api/user/register`, {
+    const response = await fetch(`${AUTH_BASE_URL}/api/user/register`, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
