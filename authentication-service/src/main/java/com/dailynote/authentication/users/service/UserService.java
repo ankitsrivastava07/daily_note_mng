@@ -24,6 +24,8 @@ import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.UUID;
 
+import static com.dailynote.authentication.common.util.AuthConstant.EMAIL_ALREADY_REGISTERED;
+
 @Service
 public class UserService {
 
@@ -53,7 +55,7 @@ public class UserService {
         String email = request.getEmail().trim().toLowerCase();
         if (userRepository.existsByEmailIgnoreCase(email)) {
             log.info("User registration rejected because email already exists");
-            throw new EmailAlreadyExistException("Email is already registered");
+            throw new EmailAlreadyExistException(EMAIL_ALREADY_REGISTERED);
         }
 
         String encodedPassword =
@@ -106,7 +108,6 @@ public class UserService {
         user.setEmailVerificationToken(null);
         user.setEmailVerificationTokenExpiry(null);
         userRepository.save(user);
-
         response.setMessage("Verification token has expired");
         response.setSuccess(false);
         log.info("Email verification token expired for userId: {}", user.getId());
