@@ -66,6 +66,7 @@ export async function login(credentials: LoginRequest) {
     localStorage.setItem("accessToken", data.accessToken);
     localStorage.setItem("refreshToken", data.refreshToken);
     localStorage.setItem("expiresIn", String(data.expiresIn));
+    localStorage.setItem("fullName", data.fullName || credentials.email);
 
     if (data.userId) {
         localStorage.setItem("userId", data.userId);
