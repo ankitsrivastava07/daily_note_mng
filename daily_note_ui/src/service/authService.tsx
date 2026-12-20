@@ -162,37 +162,45 @@ export async function register(user: RegisterRequest) {
 
     const responseText = await response.text();
 
-    let data: any = {};
+    let result: any = {};
 
     if (responseText) {
         try {
-            data = JSON.parse(responseText);
+            result = JSON.parse(responseText);
         } catch {
-            console.info("Register API returned an invalid JSON response");
+            console.info("Login API returned an invalid JSON response");
         }
     }
+    const data: LoginResponseData = result.data || result;
 
-    console.log("Register result:", data);
+    if (
+        !response.ok ||
+        !data.accessToken ||
+        !data.refreshToken
+    ) {
+        console.log("Register result:", result.message);
 
-    if (!response.ok || data.success !== true) {
-        throw new Error(data.message || "Registration failed");
+        throw new Error(
+            result.message || (
+                response.status === 401
+                    ? "Invalid email or password"
+                    : "Unable to register"
+            )
+        );
     }
 
-    // Store tokens only when backend actually returns them
-    const tokenData = data.data || data;
+    localStorage.setItem("accessToken", data.accessToken);
+    localStorage.setItem("refreshToken", data.refreshToken);
+    localStorage.setItem("expiresIn", String(data.expiresIn));
 
-    if (tokenData.accessToken && tokenData.refreshToken) {
+    if (data.userId) {
+        localStorage.setItem("userId", data.userId);
+    }
 
-        localStorage.setItem("accessToken", tokenData.accessToken);
-        localStorage.setItem("refreshToken", tokenData.refreshToken);
-        localStorage.setItem("expiresIn", String(tokenData.expiresIn));
-
-        if (tokenData.userId) {
-            localStorage.setItem("userId", tokenData.userId);
-        }
+    if (data.name) {
+        localStorage.setItem("userName", data.name);
     }
 
     console.info("Registration successful");
-
     return data;
 }
