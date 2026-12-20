@@ -45,11 +45,11 @@ export async function login(credentials: LoginRequest) {
         }
     }
 
-    console.log("Login result:", response);
+    console.log("Login result:", result);
 
     const data: LoginResponseData = result.data || result;
 
-    if (data.success === false) {
+    if (result.success === false) {
         throw new Error(result.message);
     }
 
