@@ -36,7 +36,7 @@ public class SecurityConfig {
                 .authenticationProvider(authenticationProvider)
                 .authorizeHttpRequests(auth ->
                         auth.requestMatchers(
-                                        "/api/auth/register",
+                                        "/api/user/register",
                                         "/api/auth/login",
                                         "/api/auth/refresh-token",
                                         "/api/user/contact"
