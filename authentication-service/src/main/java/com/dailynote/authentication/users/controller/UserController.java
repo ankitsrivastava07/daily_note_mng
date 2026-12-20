@@ -29,11 +29,11 @@ public class UserController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<RegisterResponse> register(
+    public ResponseEntity<ApiResponse> register(
             @Valid @RequestBody RegisterRequest request) {
 
         log.debug("REST request to save Register : {}", request);
-        RegisterResponse response = userService.registerUser(request);
+        ApiResponse response = userService.registerUser(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
