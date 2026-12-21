@@ -60,7 +60,7 @@ public class AuthService {
                     );
 
             log.info("User authenticated successfully: {}", request.getEmail());
-            String userId = authentication.getName().split("_#_")[0];
+            String userId = authentication.getName().split("_##_")[0];
 
             String accessToken =
                     jwtService.generateAccessToken(userId);

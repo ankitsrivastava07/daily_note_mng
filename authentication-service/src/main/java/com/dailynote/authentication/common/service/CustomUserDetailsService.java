@@ -1,4 +1,4 @@
-package com.dailynote.authentication.auth.service;
+package com.dailynote.authentication.common.service;
 
 import com.dailynote.authentication.users.entity.Users;
 import com.dailynote.authentication.users.repo.UserRepository;
