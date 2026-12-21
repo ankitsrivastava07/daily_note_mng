@@ -67,7 +67,7 @@ function AppLayout() {
     const token = localStorage.getItem('accessToken');
     const userId = localStorage.getItem('userId') || '';
 
-    const userName =  localStorage.getItem('fullName') || 'My Account';
+    const userName = localStorage.getItem('fullName') || 'My Account';
     const userEmail = localStorage.getItem('userEmail') || '';
 
     const initials = userName
@@ -238,34 +238,38 @@ function AppLayout() {
                             </div>
 
                             {/* ABOUT */}
-                            <div style={tcsNavStyles.navItem}>
-                                <Link
-                                    to="/about"
-                                    style={{
-                                        ...tcsNavStyles.navLinkText,
-                                        textDecoration: 'none',
-                                        color: '#f4f4f5'
-                                    }}
-                                    onClick={closeAll}
-                                >
-                                    About
-                                </Link>
-                            </div>
+                            {localStorage.getItem("refreshToken") === null && (
+                                <div style={tcsNavStyles.navItem}>
+                                    <Link
+                                        to="/about"
+                                        style={{
+                                            ...tcsNavStyles.navLinkText,
+                                            textDecoration: 'none',
+                                            color: '#f4f4f5'
+                                        }}
+                                        onClick={closeAll}
+                                    >
+                                        About
+                                    </Link>
+                                </div>
+                            )}
 
                             {/* CONTACT */}
-                            <div style={tcsNavStyles.navItem}>
-                                <Link
-                                    to="/contact"
-                                    style={{
-                                        ...tcsNavStyles.navLinkText,
-                                        textDecoration: 'none',
-                                        color: '#f4f4f5'
-                                    }}
-                                    onClick={closeAll}
-                                >
-                                    Contact
-                                </Link>
-                            </div>
+                            {localStorage.getItem("refreshToken") === null && (
+                                <div style={tcsNavStyles.navItem}>
+                                    <Link
+                                        to="/contact"
+                                        style={{
+                                            ...tcsNavStyles.navLinkText,
+                                            textDecoration: 'none',
+                                            color: '#f4f4f5'
+                                        }}
+                                        onClick={closeAll}
+                                    >
+                                        Contact
+                                    </Link>
+                                </div>
+                            )}
 
                             {/* PROFILE DROPDOWN */}
                             <div
