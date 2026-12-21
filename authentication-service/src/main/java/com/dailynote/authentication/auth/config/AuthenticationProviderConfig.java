@@ -1,6 +1,6 @@
 package com.dailynote.authentication.auth.config;
 
-import com.dailynote.authentication.auth.service.CustomUserDetailsService;
+import com.dailynote.authentication.common.service.CustomUserDetailsService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Bean;
