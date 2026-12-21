@@ -77,7 +77,7 @@ public class AuthService {
                     "Bearer",
                     userId,
                     jwtService.getAccessExpiration() / 1000,
-                    authentication.getName().split("_#_")[1]
+                    authentication.getName().split("_##_")[1]
             ));
             response.setSuccess(Boolean.TRUE);
             response.setMessage("Login successful");
